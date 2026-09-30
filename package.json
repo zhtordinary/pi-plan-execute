@@ -1,0 +1,16 @@
+{
+  "name": "pi-plan-execute",
+  "version": "0.2.4",
+  "private": true,
+  "description": "Two-stage plan-then-execute workflow for pi-subagents",
+  "keywords": [
+    "pi-package",
+    "pi-subagents",
+    "workflow"
+  ],
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}
