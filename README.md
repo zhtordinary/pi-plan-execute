@@ -1,48 +1,57 @@
 # pi-plan-execute
 
-两角色工作流：`custom-planner` 写唯一 canonical `PLAN.md`，`custom-executor` 读取同一计划实施和自验。使用 `/skill:plan-execute`，或明确要求先规划再执行。
+「需求清单 → 执行手册 → 编排执行 → 独立验收」工作流。`custom-planner` 先交需求清单并停下等用户确认，再写自包含的执行手册；手册里的子 agent 简报由 `custom-executor` 按依赖图分波次执行，最后由未参与执行的 `custom-qa` 对照需求清单逐条验收。使用 `/skill:plan-execute`，或明确要求先规划再执行。
 
-共享语义真源：设置 `PI_SYNC_ROOT` 时使用 `$PI_SYNC_ROOT/agent/PLAN-CONTRACT.md`，否则使用 `~/Sync/pi-state/agent/PLAN-CONTRACT.md`。读取前先对选定的共享根目录执行 `realpath`，再从 canonical source tree 解析 Package 文件和相对链接；`~/.pi/agent` 只是 runtime alias，不是另一份源码，也不是 contract 的推导起点。若 source/runtime 两个视图都存在，先核对 `samefile`/inode 和所读文件的 SHA-256；不一致就停止，不从另一份视图继续。Pi 与 ChatGPT 使用相同 frontmatter、八段正文、Task/Stage labels、admission 和 hash 语义；runtime 不合并。
+共享语义真源：设置 `PI_SYNC_ROOT` 时使用 `$PI_SYNC_ROOT/agent/PLAN-CONTRACT.md`，否则使用 `~/Sync/pi-state/agent/PLAN-CONTRACT.md`。读取前先对选定的共享根目录执行 `realpath`，再从 canonical source tree 解析 Package 文件和相对链接；`~/.pi/agent` 只是 runtime alias，不是另一份源码，也不是 contract 的推导起点。若 source/runtime 两个视图都存在，先核对 `samefile`/inode 和所读文件的 SHA-256；不一致就停止，不从另一份视图继续。Pi 与 ChatGPT 使用相同的文档格式、准入规则、编排派生和状态词汇；runtime 不合并。
+
+## 组成
+
+| 文件 | 职责 |
+| --- | --- |
+| `skills/plan-execute/SKILL.md` | 父会话操作流程：预检、三次启动、用户确认、不可逆确认与续跑、收尾 |
+| `skills/plan-execute/check-plan.mjs` | 校验器与派生：`requirements`、`confirm`、`plan`、`orchestrate`、`verify`；返回 JSON，退出码表达准入 |
+| `skills/plan-execute/launch.mjs` | 读取任务目录的 `input.json`，写出自包含的 `runner.<phase>.js` |
+| `skills/plan-execute/workflow.js` | 三个阶段 `requirements`、`plan`、`execute` 的原生 workflow |
 
 ## 工具与目标
 
-`plan-execute` 只编排 planner、canonical `PLAN.md`、executor 和验收，不规定目标资源的位置或远程工具。Executor 可按任务授权和项目规则使用本地工具、SSH、MCP、浏览器或项目 adapter；远程目标、transport、写入边界和停止条件写入 PLAN.md 正文。
+`plan-execute` 只编排 planner、冻结文档、子 agent、集成者和验收员，不规定目标资源的位置或远程工具。Executor 可按任务授权和项目规则使用本地工具、SSH、MCP、浏览器或项目 adapter；远程目标、transport、写入边界和停止条件写入 PLAN.md 正文。
 
 `project_root`、`investigation_host`、`execution_host` 只绑定 workflow workspace 与 Agent runtime，防止计划被错误 workspace 或 runtime 接续；它们不要求目标源码或服务与 Agent 同机。目标项目仍负责 worktree、单写者、测试、发布和其他安全边界。
 
-## Canonical PLAN.md
+## 流程与文档
 
-新任务目录为 `.pi/task-plans-by-plan-execute/<时间>-<任务名>-<唯一后缀>/`。Planner 原生 output 直接保存 `PLAN.md`，不再生成新 `plan-receipt.json`。PLAN.md 固定 JSON-literal frontmatter：
+新任务目录为 `.pi/task-plans-by-plan-execute/<时间>-<任务名>-<唯一后缀>/`，父会话先写入 `input.json`。
 
-`type, schema, id, revision, status, tier, project_root, investigation_host, execution_host, execution_strategy, execution_driver, planned_child_count, stage_count`
+1. `launch.mjs requirements` → Planner 原生 output 保存 `REQUIREMENTS.md`（需求清单、范围外、假设、待确认问题）。父会话交给用户，用户确认后 `check-plan.mjs confirm` 写入 `requirements-confirmation.json`，需求冻结；有修改则用新的任务目录重做。
+2. `launch.mjs plan` → Planner 在冻结的需求下保存 `PLAN.md`：总体架构与关键决策、任务分解（含依赖图）、子 agent 编排（每个子 agent 一份独立简报）、集成步骤、验证、风险与回退。planner gate 把结果写入 `plan-check.json`。
+3. `launch.mjs execute` → 从冻结的手册派生波次，波次内并行；含不可逆任务的子 agent 在其波次启动前返回 `awaiting-confirmation`，用户确认后用 `--completed`/`--confirmed` 续跑。全部完成后由集成者合并，再由独立验收员写出 `verification.md`，`verification-check.json` 汇总逐条结论。
 
-正文固定 `Goal / Scope / Decisions / Constraints / Tasks / Acceptance / Risks / Open Questions`。每个 Task/Stage 固定 `id / title / owner / responsibility / depends_on / actions / completion criterion / acceptance / expected evidence / stop/escalation`。S 仍是同一短 PLAN.md，不强制 steps/checkpoint。
+PLAN.md 的 frontmatter 只含 `type, schema, id, revision, status, requirements_hash, project_root, investigation_host, execution_host`。同一波次内子 agent 的输出位置不得重叠，并行写者只靠这一约束隔离。计划不写 model/provider/thinking/fallback/runtime evidence。
 
-`S/M` 可在现有 Pi serial runtime 执行；`L/P` 必须 `status: blocked`，不能把串行 workflow 冒充阶段或并行支持。Plan 不写 model/provider/thinking/fallback/runtime evidence。
+## 门禁
 
-## Adapter gate
+`check-plan.mjs` 在 workflow workspace 运行，绑定 project_root 到 cwd realpath、两个 host 到 Agent runtime 的 Node os.hostname()；该 gate 不限制 PLAN.md 中的远程目标或 Executor 使用的受权 transport。`plan` 检查还要求：需求清单已确认且字节未变、`requirements_hash` 一致、每个必须/应该需求被任务覆盖、任务与子 agent 依赖无环、同一波次输出位置不重叠。planner 与 verifier 显式禁用继承的 native acceptance，仅使用单一 `gate`，避免顶层 workflow acceptance 与 child gate 形成非法组合；gate 把检查结果落到任务目录并在命令内断言 canonical 路径和 SHA-256，不依赖 native `verifyRuns` 未保留的 stdout。blocked、损坏或漂移时不启动或不继续执行。
 
-`check-plan.mjs` 在 workflow workspace 运行，绑定 PLAN.project_root 到 cwd realpath、两个 host 到 Agent runtime 的 Node os.hostname()；workflow 自动进入 input.cwd 后执行 gate 与同 hash 预检。该 gate 不限制 PLAN.md 中的远程目标或 Executor 使用的受权 transport。`check-plan.mjs` 返回统一 `{ready,status,hash,planPath}`，先读 PLAN.md；仅在 PLAN.md 不存在时只读兼容旧 `plan-receipt.json`。canonical 与 receipt 并存时 canonical 优先，canonical 失败不回退。planner 显式禁用继承的 native acceptance，仅使用单一 `gate` 验证 PLAN.md，避免顶层 workflow acceptance 与 child gate 形成非法组合。gate 把统一检查结果落到任务目录的 `plan-check.json`，并在 gate 命令内断言 ready 状态、canonical 路径和 SHA-256；workflow 不依赖 native `verifyRuns` 未保留的 stdout。executor 从该冻结证据读取 hash 并再次校验当前 PLAN.md。blocked、损坏或漂移时不启动或不继续 executor。
-
-receipt、result、native run/acceptance 和父会话最终证据保持原有边界。结果分开报告 `execution-returned`、native checked evidence、`acceptance` 和 `verification_status`；检查通过不代表业务目标已验证。
+结果分开报告 `execution-returned`、native checked evidence、`acceptance` 和 `verification_status`；检查通过不代表业务目标已验证，最终判定属于父会话。
 
 ## 有界 provider/transport 恢复
 
-Planner 与 Executor 的 workflow child 以 collected result 进入恢复判定。仅当错误匹配明确的 Responses/stream/transport 中断、保留 session 仍可用、transcript 有有效进展且没有未完成 tool call 时，才沿同一 retained session 继续；每个阶段最多恢复 3 次，保留原 Agent、模型、工具 contract、cwd 与 output contract，不选择 fallback model。
+每个 workflow child 以 collected result 进入恢复判定。仅当错误匹配明确的 Responses/stream/transport 中断、保留 session 仍可用、transcript 有有效进展且没有未完成 tool call 时，才沿同一 retained session 继续；每个 child 最多恢复 3 次，保留原 Agent、模型、工具 contract、cwd 与 output contract，不选择 fallback model。
 
-显式 stop/interrupt/detach、timeout、tool/usage budget、process signal、未完成 tool call、没有可证明进展，以及 gate/acceptance 本身的非传输失败均直接保持 blocked。Planner 的 retained resume 不重复提交 native gate，但会再次运行同一 canonical integrity command 写入 `plan-check.json`；Executor 的同 hash 计划预检仍是继续实施前的完整性边界。恢复尝试和最新 run id 会随 workflow 结果返回。
+显式 stop/interrupt/detach、timeout、tool/usage budget、process signal、未完成 tool call、没有可证明进展，以及 gate/acceptance 本身的非传输失败均直接保持 blocked。Planner 与验收员的 retained resume 不重复提交 native gate，但会再次运行同一 canonical gate 命令；子 agent 与集成者的同哈希计划预检仍是继续实施前的完整性边界。恢复尝试和最新 run id 会随 workflow 结果返回。
 
-Executor acceptance-report 使用原生 schema：`criteriaSatisfied` 条目必须是 `{ id, status, evidence }`，status 只能为 `satisfied`、`not-satisfied`、`not-applicable`；没有父 criteria 时使用空数组。`criterion` 是非法字段，测试直接调用已安装 native parser/evaluator 覆盖合法报告通过与旧形状拒绝；不使用宽松自写校验。
+子 agent 的 acceptance-report 使用原生 schema：`criteriaSatisfied` 条目必须是 `{ id, status, evidence }`，status 只能为 `satisfied`、`not-satisfied`、`not-applicable`；没有父 criteria 时使用空数组。`criterion` 是非法字段，测试直接调用已安装 native parser/evaluator 覆盖合法报告通过与旧形状拒绝；不使用宽松自写校验。
 
 ## 长任务监督
 
-workflow 保留原生全局长硬上限：顶层异步启动和 planner/executor child 都不传 `timeoutMs`、`maxRuntimeMs`，不复制全局 8h 数值，也不设置短期限。两个 child 使用明确 label（`Draft canonical plan`、`Execute approved plan`）和原生 control，订阅 `active_long_running`、`needs_attention`，通知渠道为 `event`、`async`。阈值归 `pi-subagents` 全局配置解析，包只声明启用和事件类型，不覆盖 `needsAttentionAfterMs`、`activeNoticeAfterMs` 或失败阈值。
+workflow 保留原生全局长硬上限：每次异步启动和所有 child 都不传 `timeoutMs`、`maxRuntimeMs`，不复制全局 8h 数值，也不设置短期限。child 使用明确 label（`Draft requirements`、`Draft playbook`、`Execute A1`、`Integrate`、`Verify independently`）和原生 control，订阅 `active_long_running`、`needs_attention`，通知渠道为 `event`、`async`。阈值归 `pi-subagents` 全局配置解析，包只声明启用和事件类型，不覆盖 `needsAttentionAfterMs`、`activeNoticeAfterMs` 或失败阈值。
 
-父会话由原生事件唤醒后，以事件中的真实 `runId` 读取 `status`/`transcript`：有效进展继续运行；无进展或连续 mutating-tool failures 先 `steer`，确认需要接管才 `interrupt`，确认 `paused` 后再 `resume`。`active_long_running` 不是失败，activity state 也不是 lifecycle status；不做 sleep/status 轮询，不加 monitor 子 Agent、checkpoint 或自动重启。恢复单个 child，不重跑整个 workflow，避免重复写入和破坏 PLAN gate/hash。真实通知投递、steer/interrupt/resume 仍需现场观察，离线回归不替代 live 验证。
+父会话由原生事件唤醒后，以事件中的真实 `runId` 读取 `status`/`transcript`：有效进展继续运行；无进展或连续 mutating-tool failures 先 `steer`，确认需要接管才 `interrupt`，确认 `paused` 后再 `resume`。`active_long_running` 不是失败，activity state 也不是 lifecycle status；不做 sleep/status 轮询，不加 monitor 子 Agent、checkpoint 或自动重启。恢复单个 child，不重跑整个 workflow，避免重复写入和破坏冻结哈希。真实通知投递、steer/interrupt/resume、并行波次的真实写入隔离仍需现场观察，离线回归不替代 live 验证。
 
 ## 配置归属
 
-全局 Agent `custom-planner` / `custom-executor` 管理模型、thinking、fallback、工具和角色方法。workflow 只传本次 request、cwd、规则/WIP/授权、output/gate 和原生 control，不覆盖 Agent 配置，不新增依赖、Extension、Reader、服务或 shared bin。
+全局 Agent `custom-planner` / `custom-executor` / `custom-qa` 管理模型、thinking、fallback、工具和角色方法。workflow 只传本次 request、cwd、规则/WIP/授权、output/gate 和原生 control，不覆盖 Agent 配置，不新增依赖、Extension、Reader、服务或 shared bin。
 
 ## Regression
 
@@ -50,4 +59,4 @@ workflow 保留原生全局长硬上限：顶层异步启动和 planner/executor
 node ~/Sync/pi-state/agent/packages/pi-plan-execute/test.mjs
 ```
 
-测试使用已安装 Pi Skill loader 与 `pi-subagents`，模拟 planner/executor 文本，不调用模型、不启动 Agent、不改用户配置；覆盖 canonical 生成/读取、统一 signature、legacy fallback、canonical precedence、hash drift、symlink CLI alias、adapter envelope 隔离、Pi L/P blocked，以及 provider abort 的有界 retained-session 恢复和安全拒绝条件。
+测试使用已安装 Pi Skill loader 与 `pi-subagents`，模拟 planner/executor/验收员文本，不调用模型、不启动 Agent、不改用户配置；覆盖共享语料（`PLAN-CONTRACT.fixture.json`）、需求确认链、准入拒绝、编排波次与并行、不可逆暂停与续跑、独立验收表、launch runner，以及 provider abort 的有界 retained-session 恢复和安全拒绝条件。

@@ -1,3 +1,14 @@
+## 0.3.0 — 2026-10-07 — requirements-first playbook contract
+
+- `plan-execute` now runs requirements → user confirmation → playbook → orchestrated execution → independent verification. `custom-planner` first writes `REQUIREMENTS.md` (numbered requirement table with priority and objectively checkable acceptance, 范围外, 假设, 待确认问题) and stops; the parent hands it to the user and, after explicit confirmation, `check-plan.mjs confirm` freezes it in `requirements-confirmation.json`.
+- `PLAN.md` is the self-contained playbook (schema 2): 总体架构与关键决策 (with rationale and rejected alternatives), 任务分解 (dependency graph), 子 agent 编排 (one standalone brief per agent, each split justified), 集成步骤, 验证, 风险与回退. Frontmatter is `type, schema, id, revision, status, requirements_hash, project_root, investigation_host, execution_host`.
+- `check-plan.mjs` gained `requirements`, `confirm`, `plan`, `orchestrate`, `verify` modes. The plan gate additionally requires the confirmed requirements hash, coverage of every 必须/应该 requirement by a task, acyclic task and agent dependencies, and non-overlapping output paths inside a parallel wave. `launch.mjs` builds one self-contained runner per phase from the task directory's `input.json`.
+- `workflow.js` has three phases. `execute` derives waves from the frozen playbook, runs each wave's sub-agents in parallel, pauses with `awaiting-confirmation` before a wave containing an irreversible task (resume with `--completed`/`--confirmed`), runs an integrator, then a `custom-qa` verifier that writes the per-requirement `verification.md`.
+- Removed: S/M/L/P tiers, the eight-section/ten-label format, `execution_strategy/driver/planned_child_count/stage_count`, and the `plan-receipt.json` read fallback. Finished task directories under `.pi/task-plans-by-plan-execute/` stay as read-only history.
+- Kept: hash freezing, project/host binding, bounded provider/transport recovery (now per child), native event supervision, the native acceptance-report schema.
+- The shared contract moved to `PLAN-CONTRACT.md` (rewritten) and `PLAN-CONTRACT.fixture.json` (corpus both entrypoints' validators must pass); `chatgpt-plan-execute` migrated to the same documents, and its execute phase launches this package's workflow.
+- Offline regression: 99 cases (`test.mjs`). Live model dispatch, notification delivery and parallel-wave write isolation remain unobserved.
+
 ## Unreleased — bounded provider/transport recovery and symlink CLI entry
 
 - Workflow child launches now collect planner/executor failures so the adapter can inspect explicit Responses/stream/transport abort evidence without changing the Agent model contract.
