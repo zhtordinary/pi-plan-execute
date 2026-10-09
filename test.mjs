@@ -36,7 +36,7 @@ const workflowSource = readFileSync(join(root, "skills/plan-execute/workflow.js"
 const skill = readFileSync(join(root, "skills/plan-execute/SKILL.md"), "utf8");
 const readme = readFileSync(join(root, "README.md"), "utf8");
 const packageManifest = JSON.parse(readFileSync(join(root, "package.json")));
-assert.equal(packageManifest.version, "0.3.0");
+assert.equal(packageManifest.version, "0.3.1");
 assert.deepEqual(packageManifest.pi, { skills: ["./skills"] });
 
 // The contract text names every fixed key, heading, column and label that the checker enforces.
@@ -47,6 +47,11 @@ for (const term of ["PI_SYNC_ROOT", "realpath", "requirements-confirmation.json"
 // Planner/executor prompts carry the same fixed vocabulary and never configure Agents.
 for (const term of [...REQUIREMENTS_KEYS, ...PLAN_KEYS, ...REQUIREMENTS_HEADINGS, ...PLAN_HEADINGS, ...REQUIREMENT_COLUMNS, ...ARCHITECTURE_LABELS, ...TASK_LABELS, ...AGENT_LABELS, ...VERIFICATION_COLUMNS, "PLAN-CONTRACT.md", "不可逆", "supervisor"])
   assert(workflowSource.includes(term), `workflow does not mention ${term}`);
+for (const text of [contract, skill, readme, workflowSource]) assert.match(text, /默认一个实现者/);
+assert.match(workflowSource, /独立验收由 workflow 自动启动一次/);
+assert.doesNotMatch(workflowSource, /各阶段检查（逐项运行并记录真实结果）/);
+assert.match(workflowSource, /已有结果索引/);
+assert.match(workflowSource, /只补尚未完成的联合检查或因变更失效的检查/);
 assert.match(workflowSource, /"Draft requirements"/);
 assert.match(workflowSource, /"Draft playbook"/);
 assert.match(workflowSource, /label: "Execute " \+ id/);
@@ -209,6 +214,20 @@ try {
   assert.match(cli(["orchestrate", orch], { expected: 1 }), /changed after verification/);
   cases += 2;
 
+  // Both lightweight shapes use the same frozen schema, not a parallel plan format.
+  for (const item of corpus.lightPlans) {
+    const text = substitute(item.plan, vars);
+    const o = validatePlan(text, parsedRequirements, requirementsHash).orchestration;
+    assert.deepEqual(o.waves, item.waves);
+    assert.equal(o.integration.required, item.integration);
+    assert.equal(Object.keys(o.agents).length, item.waves.flat().length);
+    for (const agent of Object.values(o.agents)) {
+      assert.match(agent.brief, /验收标准: T[0-9]+ 的完成条件与检查/);
+      assert.equal(agent.tasks.length, 1);
+    }
+    cases++;
+  }
+
   // Independent verification table.
   const verification = (rows) => `# 验收报告\n## 逐条验收\n| 编号 | 结论 | 证据 |\n|---|---|---|\n${rows.map((row) => `| ${row.join(" | ")} |`).join("\n")}\n## 备注\n其他说明可以写在这里。\n`;
   const allPass = [["R1", "通过", "curl 返回 200"], ["R2", "通过", "csv 行数一致"], ["R3", "通过", "进度显示"], ["R4", "通过", "行数一致"]];
@@ -355,8 +374,14 @@ try {
             if (behaviour.retried) behaviour.retried(key, args);
             return behaviour.script?.[key] ? behaviour.script[key](args) : simulateChild(taskDir, key.replace(/-retry-\d+$/, ""), { ...args, output: args.output, acceptance: { level: "checked" } }, { ...defaults, ...behaviour });
           }
-          if (key === "planner") assert.equal(args.agent, "custom-planner");
-          else if (key === "verification") assert.equal(args.agent, "custom-qa");
+          if (key === "planner") {
+            assert.equal(args.agent, "custom-planner");
+            if (input.phase === "plan") assert.match(args.task, /默认一个实现者/);
+          } else if (key === "verification") {
+            assert.equal(args.agent, "custom-qa");
+            assert.match(args.task, /已有结果索引/);
+            assert.match(args.task, /缺证据、输入漂移或高风险项针对性复跑/);
+          }
           else assert.equal(args.agent, "custom-executor");
           const label = key === "planner" ? (input.phase === "requirements" ? "Draft requirements" : "Draft playbook") : labelFor(key);
           assertNativeLaunch(key, args, label);
@@ -487,6 +512,18 @@ try {
     cases++;
   }
   function dirOf() { return join(temp, `task-wf-recovered-planner-${counter - 1}`); }
+
+  // Lightweight execution dispatches only component authors plus one automatic verifier.
+  for (const item of corpus.lightPlans) {
+    const dir = makeTask(item.name, { plan: substitute(item.plan, vars) });
+    freeze(dir);
+    const run = await exercise(dir, { phase: "execute", orchestration: cli(["orchestrate", dir]), completed: [], confirmed: [] });
+    assert.deepEqual(run.calls, [...item.waves, ["verification"]]);
+    assert.equal(run.result.status, "execution-returned");
+    assert.equal(existsSync(join(dir, "result.integration.md")), false);
+    assert.equal(readState(dir, "verification-check.json").status, "all-required-passed");
+    cases++;
+  }
 
   // Integration is skipped when the playbook needs none; verification failure blocks the run.
   {

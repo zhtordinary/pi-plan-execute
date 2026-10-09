@@ -1,3 +1,9 @@
+## 0.3.1 — 2026-10-09 — lightweight planning defaults
+
+- Both planning entrypoints use the shared lightweight guidance: one implementer by default, extra authors only for real write boundaries, useful parallelism or required ownership isolation; preflight/interface checks, implementation, tests and docs stay with the component owner. Briefs reference task criteria instead of restating them.
+- Integration is optional; its prompt now uses the validation section and original results instead of ordering every author check again. Verification receives the existing result index, checks source evidence and reruns missing, changed-input or high-risk checks. The workflow owns one independent verifier; new plans describe it only in the validation section.
+- Frozen requirements, schema 1/2, coverage, hash drift checks, irreversible confirmation, native acceptance and existing task continuation remain intact. Shared single-owner and parallel-owner fixtures exercise both entrypoints without models or Web requests.
+
 ## 0.3.0 — 2026-10-07 — requirements-first playbook contract
 
 - `plan-execute` now runs requirements → user confirmation → playbook → orchestrated execution → independent verification. `custom-planner` first writes `REQUIREMENTS.md` (numbered requirement table with priority and objectively checkable acceptance, 范围外, 假设, 待确认问题) and stops; the parent hands it to the user and, after explicit confirmation, `check-plan.mjs confirm` freezes it in `requirements-confirmation.json`.

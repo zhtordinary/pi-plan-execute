@@ -4,6 +4,12 @@
 
 共享语义真源：设置 `PI_SYNC_ROOT` 时使用 `$PI_SYNC_ROOT/agent/PLAN-CONTRACT.md`，否则使用 `~/Sync/pi-state/agent/PLAN-CONTRACT.md`。读取前先对选定的共享根目录执行 `realpath`，再从 canonical source tree 解析 Package 文件和相对链接；`~/.pi/agent` 只是 runtime alias，不是另一份源码，也不是 contract 的推导起点。若 source/runtime 两个视图都存在，先核对 `samefile`/inode 和所读文件的 SHA-256；不一致就停止，不从另一份视图继续。Pi 与 ChatGPT 使用相同的文档格式、准入规则、编排派生和状态词汇；runtime 不合并。
 
+## 轻量默认值
+
+共享契约的「轻量规划」适用于 Pi 与 ChatGPT。默认一个实现者，来源/接口核对、实现、测试和文档在同一作者任务内连续完成；仅在独立写入边界有并行收益或项目所有权要求时拆分。任务按真实依赖/交付/人工确认门划分，简报用任务编号引用目标与验收。共同边界写一次，规则/历史用精确路径引用。
+
+作者已完成联合检查时「集成步骤」写 `无`；否则只给额外集成者尚需完成的工作。workflow 自动派遣一次独立 `custom-qa`，计划只在「验证」节写方法。集成/验收核对原始证据和输入身份，针对缺失、漂移或高风险项复跑。数据保全、冻结哈希、不可逆确认和逐项证据要求保持完整；schema 1/2 与既有冻结任务兼容。
+
 ## 组成
 
 | 文件 | 职责 |
@@ -25,9 +31,9 @@
 
 1. `launch.mjs requirements` → Planner 原生 output 保存 `REQUIREMENTS.md`（需求清单、范围外、假设、待确认问题）。父会话交给用户，用户确认后 `check-plan.mjs confirm` 写入 `requirements-confirmation.json`，需求冻结；有修改则用新的任务目录重做。
 2. `launch.mjs plan` → Planner 在冻结的需求下保存 `PLAN.md`：总体架构与关键决策、任务分解（含依赖图）、子 agent 编排（每个子 agent 一份独立简报）、集成步骤、验证、风险与回退。planner gate 把结果写入 `plan-check.json`。
-3. `launch.mjs execute` → 从冻结的手册派生波次，波次内并行；含不可逆任务的子 agent 在其波次启动前返回 `awaiting-confirmation`，用户确认后用 `--completed`/`--confirmed` 续跑。全部完成后由集成者合并，再由独立验收员写出 `verification.md`，`verification-check.json` 汇总逐条结论。
+3. `launch.mjs execute` → 从冻结的手册派生波次，波次内并行；含不可逆任务的子 agent 在其波次启动前返回 `awaiting-confirmation`，用户确认后用 `--completed`/`--confirmed` 续跑。全部完成后按需由集成者合并，再由独立验收员写出 `verification.md`，`verification-check.json` 汇总逐条结论。
 
-PLAN.md 的 frontmatter 只含 `type, schema, id, revision, status, requirements_hash, project_root, investigation_host, execution_host`。同一波次内子 agent 的输出位置不得重叠，并行写者只靠这一约束隔离。计划不写 model/provider/thinking/fallback/runtime evidence。
+PLAN.md 的 frontmatter 只含 `type, schema, id, revision, status, requirements_hash, project_root, investigation_host, execution_host`。同一波次内子 agent 的输出位置不得重叠，受管 worktree/单写者等额外隔离由目标项目规则决定。计划不写 model/provider/thinking/fallback/runtime evidence。
 
 ## 门禁
 

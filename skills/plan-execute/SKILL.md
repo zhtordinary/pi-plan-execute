@@ -7,6 +7,12 @@ description: "显式启用的「需求清单 → 执行手册 → 编排执行 �
 
 共享语义真源：设置 `PI_SYNC_ROOT` 时使用 `$PI_SYNC_ROOT/agent/PLAN-CONTRACT.md`，否则使用 `~/Sync/pi-state/agent/PLAN-CONTRACT.md`。读取前先对选定的共享根目录执行 `realpath`，再从 canonical source tree 解析文件和相对链接；`~/.pi/agent` 只是 runtime alias，不是另一份源码，也不是 contract 的推导起点。若 source/runtime 两个视图都存在，先核对 `samefile`/inode 和所读文件的 SHA-256；不一致就停止，不从另一份视图继续。`<skill-dir>` 指本文件 `realpath` 后所在目录。两个入口（Pi 与 ChatGPT）使用同一份契约、准入规则、编排派生和状态词汇；Pi 保留自己的 native runtime。
 
+## 轻量默认值
+
+先读共享契约「轻量规划」。默认一个实现者完成来源/接口核对、实现、测试和文档；只按独立写入边界及实际并行收益或项目所有权要求增加作者。父会话负责准入与协调，已有结果保留并按输入身份复用证据。简报通过任务编号引用目标/验收；共同安全边界留在架构/风险节。
+
+只有尚需跨作者合并/联合检查时才写「集成步骤」，否则写 `无`。独立验收由 workflow 自动启动一次，只在「验证」节给方法；任务/Agent 清单只列实现工作。冻结哈希、WIP 保全、不可逆确认与逐条验收不变；已有冻结任务按原计划接续。
+
 ## 预检
 
 父会话确认项目、workflow workspace、规则、授权、成功标准、源码真源、基线和 WIP。读取当前 `pi-subagents` Skill，确认用户级 `custom-planner`、`custom-executor`、`custom-qa` 可执行；模型、thinking、fallback 和上下文按原生 Agent 配置解析，不写入计划。
@@ -22,7 +28,7 @@ description: "显式启用的「需求清单 → 执行手册 → 编排执行 �
    - 状态为 `blocked` 的需求清单不能确认，必须先回答待确认问题。
    - 用户明确确认后：`node <skill-dir>/check-plan.mjs confirm <task-dir>` 写入 `requirements-confirmation.json`，需求清单自此冻结。
 2. **执行手册**（`plan`）：Planner 在冻结的需求下交付 `PLAN.md`，planner gate 把统一检查结果写入 `plan-check.json`。blocked、损坏或漂移时不进入执行；blocked 的待决问题回到第一步修订需求。
-3. **编排执行**（`execute`）：`node <skill-dir>/launch.mjs execute <task-dir>` 先由 `check-plan.mjs orchestrate` 从冻结的手册派生波次与简报，再启动 workflow。波次内的子 agent 并行，波次间串行；全部完成后依次是集成者与独立验收员。
+3. **编排执行**（`execute`）：`node <skill-dir>/launch.mjs execute <task-dir>` 先由 `check-plan.mjs orchestrate` 从冻结的手册派生波次与简报，再启动 workflow。波次内的子 agent 并行，波次间串行；全部完成后按需集成，再启动一次独立验收。集成者与验收员核对原始检查及输入身份，只补缺失、漂移或高风险检查。
    - 返回 `awaiting-confirmation`：列出 `confirm` 中的不可逆任务，向用户取得明确确认，然后 `node <skill-dir>/launch.mjs execute <task-dir> --completed <已完成列表> --confirmed <确认的子 agent>` 续跑。未获确认不启动该波次。
    - 返回 `blocked`：`failed`/`step` 指出失败位置；已完成的子 agent 保留。关键方案或权限变化交回规划，不自行扩大范围。
    - 返回 `execution-returned`：运行/读取 `verification-check.json`，据逐条验收结果做父会话最终判定。
@@ -61,7 +67,7 @@ subagent({ action: "resume", id: event.runId, message: "已确认暂停；从保
 
 `active_long_running` 通常表示仍在运行；看到有效工具结果、文件变更或 acknowledgement 就继续并 yield。`needs_attention` 不是自动失败或卡死：无进展或连续 mutating-tool failures 时检查 transcript、错误和 writer 状态，先 steer；只有确认需要接管才 interrupt，确认变为 `paused` 后按原生协议 resume。子 agent 通过原生 supervisor 通道提出的决定（含手册外的不可逆操作）由父会话向用户确认后答复。不要因任意查询工具错误宣告失败；原生失败阈值只统计连续 mutating-tool failures。`steer` acknowledgement 只证明输入已接收，不证明 child 遵从。不要用不可恢复的 `stop` 代替 interrupt。
 
-恢复只针对实际 run，不重跑整个 workflow，避免重复写入和破坏冻结哈希；一个波次内只依赖输出位置不重叠来隔离并行写者，不使用 worktree。原生配置解析 `needsAttentionAfterMs`、`activeNoticeAfterMs` 和 `failedToolAttemptsBeforeAttention` 等全局阈值；包内不复制或覆盖这些数值。原生异步 composite 没有默认父期限，因此不能声称总时长严格等于某个小时数。
+恢复只针对实际 run，不重跑整个 workflow，避免重复写入和破坏冻结哈希；一个波次内输出位置须不重叠；受管 worktree/单写者等额外隔离遵循目标项目规则。原生配置解析 `needsAttentionAfterMs`、`activeNoticeAfterMs` 和 `failedToolAttemptsBeforeAttention` 等全局阈值；包内不复制或覆盖这些数值。原生异步 composite 没有默认父期限，因此不能声称总时长严格等于某个小时数。
 
 ## 有界 provider/transport 恢复
 
