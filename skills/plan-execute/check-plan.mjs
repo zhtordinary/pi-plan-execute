@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,10 @@ export const TASK_LABELS = ["需求", "依赖", "执行者", "动作", "完成�
 export const AGENT_LABELS = ["拆分理由", "目标", "输入", "输出格式", "输出位置", "接口约定", "验收标准", "禁止事项", "需求"];
 export const VERIFICATION_COLUMNS = ["编号", "结论", "证据"];
 export const VERDICTS = ["通过", "未通过", "无法验证"];
+export const AMENDMENT_KINDS = ["unverifiable", "acceptance"];
+const AMENDMENTS_FILE = "requirements-amendments.json";
+const AMENDMENT_ITEM_KEYS = ["id", "kind", "text", "confirmed_at"];
+const UNVERIFIABLE_LINE = /^\s*(?:[-*+]\s*)?无法取证[:：]\s*(R[1-9][0-9]*)\b/;
 const FORBIDDEN_FIELD = /^\s*(?:[-*+]\s*)?(?:model|provider|thinking|fallback(?:models?)?|runtime(?:\s+evidence)?|evidence)\s*[:：=]/i;
 const NONE = /^(?:none|empty|nil|n\/a|无|无未决问题)$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -108,7 +112,14 @@ export function validateRequirements(markdown) {
   const questions = hasContent(sections.get("待确认问题"));
   if (meta.status === "ready") assert(!questions, "Ready REQUIREMENTS.md has unresolved 待确认问题");
   else assert(questions, "Blocked REQUIREMENTS.md must list 待确认问题");
-  return { meta, requirements };
+  return { meta, requirements, assumptions: sections.get("假设") };
+}
+
+// Requirements the planner listed under 假设 as lacking authorized evidence ("无法取证：R#"); the parent asks the user about each.
+export function unverifiableProposals(assumptions, requirements) {
+  const known = new Set(requirements.map(({ id }) => id));
+  const found = lines(assumptions).flatMap((line) => line.match(UNVERIFIABLE_LINE)?.[1] ?? []).filter((id) => known.has(id));
+  return [...new Set(found)].sort(byOrder);
 }
 
 function labelled(text, labels) {
@@ -259,7 +270,7 @@ export function validatePlan(markdown, requirements, requirementsHash) {
   };
 }
 
-export function validateVerification(markdown, requirements) {
+export function validateVerification(markdown, requirements, amendments = []) {
   const rows = lines(markdown);
   const start = rows.findIndex((row) => /^\s{0,3}##\s+逐条验收\s*#*\s*$/.test(row));
   assert(start >= 0, "verification.md needs a 逐条验收 section");
@@ -274,9 +285,12 @@ export function validateVerification(markdown, requirements) {
     verdicts.set(id, verdict);
   }
   for (const { id } of requirements) assert(verdicts.has(id), `Verification is missing requirement ${id}`);
+  const unverifiable = new Set(amendments.filter(({ kind }) => kind === "unverifiable").map(({ id }) => id));
+  const required = (item) => item.priority !== "可选";
   const failed = requirements.filter(({ id }) => verdicts.get(id) !== "通过").map(({ id }) => id);
-  const blocking = requirements.filter(({ id, priority }) => priority !== "可选" && verdicts.get(id) !== "通过").map(({ id }) => id);
-  return { complete: true, status: blocking.length ? "has-failures" : "all-required-passed", failed, blocking };
+  const declared = requirements.filter((item) => required(item) && unverifiable.has(item.id) && verdicts.get(item.id) === "无法验证").map(({ id }) => id);
+  const blocking = requirements.filter((item) => required(item) && verdicts.get(item.id) !== "通过" && !declared.includes(item.id)).map(({ id }) => id);
+  return { complete: true, status: blocking.length ? "has-failures" : declared.length ? "required-passed-except-declared" : "all-required-passed", failed, blocking, declared };
 }
 
 const projectBinding = (meta, doc) => assert.equal(meta.project_root, realpathSync(process.cwd()), `${doc} project_root does not match workflow workspace`);
@@ -296,7 +310,7 @@ export function checkRequirements(taskDir, expectedHash) {
     assert.equal(loaded.hash, expectedHash, "REQUIREMENTS.md changed after verification");
     assert(loaded.meta.status === "ready", "REQUIREMENTS.md is blocked");
   }
-  return { ready: loaded.meta.status === "ready", status: loaded.meta.status, hash: loaded.hash, requirementsPath: loaded.path };
+  return { ready: loaded.meta.status === "ready", status: loaded.meta.status, hash: loaded.hash, requirementsPath: loaded.path, unverifiable: unverifiableProposals(loaded.assumptions, loaded.requirements) };
 }
 
 export function confirmRequirements(taskDir) {
@@ -323,6 +337,49 @@ export function checkConfirmation(taskDir) {
   return { confirmed: true, hash: requirements.hash };
 }
 
+// requirements-amendments.json: per-requirement amendments the user approved after the freeze, bound to the requirements hash.
+function readAmendments(taskDir, loaded) {
+  if (!hasPath(join(taskDir, AMENDMENTS_FILE))) return [];
+  const value = JSON.parse(readBounded(taskDir, AMENDMENTS_FILE).toString("utf8"));
+  assert.deepEqual(Object.keys(value), ["schema", "requirements_hash", "items"], `${AMENDMENTS_FILE} fields are not canonical`);
+  assert.equal(value.schema, 1, `Unsupported ${AMENDMENTS_FILE} schema`);
+  assert.equal(value.requirements_hash, loaded.hash, "Requirements changed after amendment");
+  assert(Array.isArray(value.items), `${AMENDMENTS_FILE} items must be an array`);
+  const seen = new Set();
+  for (const item of value.items) {
+    assert.deepEqual(Object.keys(item), AMENDMENT_ITEM_KEYS, "Amendment fields are not canonical");
+    assert(loaded.requirements.some(({ id }) => id === item.id), `Amendment references unknown requirement ${item.id}`);
+    assert(!seen.has(item.id), `Duplicate amendment: ${item.id}`);
+    seen.add(item.id);
+    assert(AMENDMENT_KINDS.includes(item.kind), `Amendment ${item.id} has invalid kind`);
+    assert(typeof item.text === "string" && item.text.trim(), `Amendment ${item.id} has empty text`);
+    assert(!Number.isNaN(Date.parse(item.confirmed_at)), `Amendment ${item.id} has invalid confirmed_at`);
+  }
+  return value.items;
+}
+
+export function loadAmendments(taskDir) {
+  const loaded = loadRequirements(taskDir);
+  readConfirmation(taskDir, loaded.hash);
+  return readAmendments(taskDir, loaded);
+}
+
+export function amendRequirements(taskDir, id, kind, text) {
+  const loaded = loadRequirements(taskDir);
+  assert(loaded.meta.status === "ready", "REQUIREMENTS.md is blocked");
+  readConfirmation(taskDir, loaded.hash);
+  assert(loaded.requirements.some((item) => item.id === id), `Unknown requirement ${id}`);
+  assert(AMENDMENT_KINDS.includes(kind), `Amendment kind must be ${AMENDMENT_KINDS.join(" or ")}`);
+  assert(typeof text === "string" && text.trim(), "Amendment text must not be empty");
+  const items = [...readAmendments(taskDir, loaded).filter((item) => item.id !== id), { id, kind, text: text.trim(), confirmed_at: new Date().toISOString() }]
+    .sort((a, b) => byOrder(a.id, b.id));
+  const path = join(taskDir, AMENDMENTS_FILE);
+  const staged = `${path}.${process.pid}.tmp`;
+  writeFileSync(staged, JSON.stringify({ schema: 1, requirements_hash: loaded.hash, items }, null, 2) + "\n", { flag: "wx" });
+  renameSync(staged, path);
+  return { amended: true, id, kind, amendmentsPath: resolve(path), count: items.length };
+}
+
 export function checkPlan(taskDir, expectedHash) {
   const requirements = loadRequirements(taskDir);
   assert(requirements.meta.status === "ready", "REQUIREMENTS.md is blocked");
@@ -346,10 +403,36 @@ export function orchestrate(taskDir) {
   return { planPath: result.planPath, planHash: result.hash, requirementsHash, ...orchestration };
 }
 
+// Light lane: the confirmed requirements are the work order for one implementer; no playbook is written.
+export function checkLight(taskDir, expectedHash) {
+  const loaded = loadRequirements(taskDir);
+  assert(loaded.meta.status === "ready", "REQUIREMENTS.md is blocked");
+  readConfirmation(taskDir, loaded.hash);
+  assert(!hasPath(join(taskDir, "PLAN.md")), "PLAN.md exists; use the full lane");
+  if (expectedHash !== undefined) assert.equal(loaded.hash, expectedHash, "REQUIREMENTS.md changed after verification");
+  return { loaded, result: { ready: true, status: "ready", hash: loaded.hash, requirementsPath: loaded.path } };
+}
+
+export function lightOrchestration(taskDir) {
+  const { loaded } = checkLight(taskDir);
+  const list = loaded.requirements.map(({ id, description, priority, acceptance }) => `- ${id}（${priority}）${description}\n  验收：${acceptance}`).join("\n");
+  const task = ["### T1 — 按需求清单实现并验证全部需求", `- 需求: ${loaded.requirements.map(({ id }) => id).join(", ")}`, "- 依赖: 无", "- 执行者: A1", "- 动作: 实现每条需求；改动限于完成需求所必需的文件", "- 完成条件: 每条需求的验收标准成立", "- 检查: 按每条验收标准取得授权内的证据", "- 不可逆: 否（遇到不可逆操作暂停并请求人工确认）"].join("\n");
+  return {
+    lane: "light",
+    requirementsPath: loaded.path,
+    requirementsHash: loaded.hash,
+    waves: [["A1"]],
+    agents: { A1: { title: "单实现者", brief: `### A1 — 单实现者\n- 目标: 实现并验证需求清单中的全部需求\n- 需求清单:\n${list}`, tasks: [{ id: "T1", title: "按需求清单实现并验证全部需求", block: task, irreversible: false }], upstream: [], gated: false, outputs: [] } },
+    integration: { required: false, text: "无" },
+    verification: "按需求清单逐条核查验收标准；核对执行者报告引用的真实文件、命令输出与输入身份，缺证据、输入漂移或高风险项针对性复跑。",
+  };
+}
+
 export function verifyReport(taskDir) {
   const requirements = loadRequirements(taskDir);
+  const amendments = readAmendments(taskDir, requirements);
   const bytes = readBounded(taskDir, "verification.md");
-  return { ...validateVerification(bytes.toString("utf8"), requirements.requirements), hash: hash(bytes), verificationPath: resolve(join(taskDir, "verification.md")) };
+  return { ...validateVerification(bytes.toString("utf8"), requirements.requirements, amendments), hash: hash(bytes), verificationPath: resolve(join(taskDir, "verification.md")) };
 }
 
 function invokedAsCli() {
@@ -359,15 +442,17 @@ function invokedAsCli() {
 
 if (invokedAsCli()) {
   try {
-    const [mode, taskDir, expectedHash] = process.argv.slice(2);
+    const [mode, taskDir, ...rest] = process.argv.slice(2);
     const modes = {
-      requirements: () => checkRequirements(taskDir, expectedHash),
+      requirements: () => checkRequirements(taskDir, rest[0]),
       confirm: () => confirmRequirements(taskDir),
-      plan: () => checkPlan(taskDir, expectedHash).result,
+      amend: () => amendRequirements(taskDir, ...rest),
+      plan: () => checkPlan(taskDir, rest[0]).result,
+      light: () => checkLight(taskDir, rest[0]).result,
       orchestrate: () => orchestrate(taskDir),
       verify: () => verifyReport(taskDir),
     };
-    assert(modes[mode] && taskDir && process.argv.length <= 5, "Usage: node check-plan.mjs requirements|confirm|plan|orchestrate|verify <task-directory> [expected-sha256]");
+    assert(modes[mode] && taskDir && (mode === "amend" ? rest.length === 3 : rest.length <= 1), "Usage: node check-plan.mjs requirements|confirm|plan|light|orchestrate|verify <task-directory> [expected-sha256] | amend <task-directory> <R-id> unverifiable|acceptance <text>");
     console.log(JSON.stringify(modes[mode]()));
   } catch (error) {
     console.error(`Plan rejected: ${error.message}`);
