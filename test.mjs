@@ -259,10 +259,10 @@ try {
 
   // Requirements the planner could not evidence inside the authorization are surfaced; amendments bind to the frozen requirements.
   {
-    const proposalText = requirementsText.replace("- 现有数据库可写", "- 现有数据库可写\n- 无法取证：R4 缺少生产库访问授权\n- 无法取证：R4 重复行只计一次\n- 无法取证：R9 不存在的编号");
+    const proposalText = requirementsText.replace("- 现有数据库可写", "- 现有数据库可写\n- 无法取证：R4 缺少生产库访问授权\n- 无法取证：R4 重复行只计一次\n- 无法取证：R2缺少导出权限\n- 无法取证：R3a 不是编号\n- 无法取证：R9 不存在的编号");
     assert.notEqual(proposalText, requirementsText);
     const dir = makeTask("amend", { confirm: false, plan: null, requirements: proposalText });
-    assert.deepEqual(cli(["requirements", dir]).unverifiable, ["R4"]);
+    assert.deepEqual(cli(["requirements", dir]).unverifiable, ["R2", "R4"]);
     assert.deepEqual(cli(["requirements", chain]).unverifiable, []);
     assert.match(cli(["amend", dir, "R4", "unverifiable", "无生产库访问授权"], { expected: 1 }), /requirements-confirmation\.json is missing/);
     cli(["confirm", dir]);
@@ -314,6 +314,12 @@ try {
     assert.equal(scripts.validateWorkflowScript(amendedRunner).ok, true);
     assert.match(amendedRunner, /"amendments":\[\{"id":"R2","kind":"acceptance"/);
     assert.doesNotMatch(readFileSync(buildRunner("plan", makeTask("no-amendments", { plan: null })).workflowPath, "utf8"), /"amendments"/);
+    const frozenExec = makeTask("amend-exec");
+    freeze(frozenExec);
+    cli(["amend", frozenExec, "R4", "unverifiable", "无生产库访问授权"]);
+    const execRunner = readFileSync(buildRunner("execute", frozenExec, { completed: ["A1"], confirmed: ["A4"] }).workflowPath, "utf8");
+    assert.equal(scripts.validateWorkflowScript(execRunner).ok, true);
+    assert.match(execRunner, /"amendments":\[\{"id":"R4","kind":"unverifiable"[^\n]*"completed":\["A1"\],"confirmed":\["A4"\]/);
     cases += 5;
   }
 
