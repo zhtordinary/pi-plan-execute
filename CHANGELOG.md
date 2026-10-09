@@ -1,3 +1,10 @@
+## 0.4.1 — 2026-10-09 — requirement amendments for the ChatGPT entry
+
+- The ChatGPT entry's package inventory is closed: an unknown root entry fails every `handoff.py check`, so `check-plan.mjs amend` could not be used on a ChatGPT package, and a revision there costs two new Web conversations. `handoff.py` now registers `requirements-amendments.json` as parent-owned mutable evidence outside the frozen hashes, validates it with the shape and error texts of `check-plan.mjs`, embeds it in the workflow input at `prepare-launch`, and provides `handoff.py amend` as the writer. Both writers produce the same file and `verify` reads it for either entry.
+- The shared contract states the file for both entries. The light lane stays Pi-only: the ChatGPT entry exists for the Web playbook turn.
+- The ChatGPT recovery reference reconciles "no automatic replay" with the single `retryable` relaunch.
+- No change to `check-plan.mjs`, `launch.mjs` or `workflow.js`; the SKILL.md amendment section points to the ChatGPT writer.
+
 ## 0.4.0 — 2026-10-09 — leaner executor evidence, requirement amendments, light lane, bounded failure recovery
 
 Why: one request run through the 0.3.x flow (four revisions, six agents in five waves) took about 20 hours of wall time. Across 14 executor sessions about 41 % of the time (13–77 % per session) went to machine receipts, hashes, self-written checks against the native acceptance parser and repeated rewrites of `result.<id>.md`. 14 of 38 planner/executor child runs failed or were stopped, mostly provider/transport interruptions and a missing runner module, and each one needed a manual relaunch. Two of three revisions repeated the whole requirements → playbook cycle for a single-requirement decision, and the independent verification rejected 15 of 22 requirements because their acceptance demanded real-run evidence that the task authorization forbade. Planning itself was about 10 % of the run minutes.

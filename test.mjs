@@ -38,13 +38,13 @@ const workflowSource = readFileSync(join(root, "skills/plan-execute/workflow.js"
 const skill = readFileSync(join(root, "skills/plan-execute/SKILL.md"), "utf8");
 const readme = readFileSync(join(root, "README.md"), "utf8");
 const packageManifest = JSON.parse(readFileSync(join(root, "package.json")));
-assert.equal(packageManifest.version, "0.4.0");
+assert.equal(packageManifest.version, "0.4.1");
 assert.deepEqual(packageManifest.pi, { skills: ["./skills"] });
 
 // The contract text names every fixed key, heading, column and label that the checker enforces.
 for (const term of [...REQUIREMENTS_KEYS, ...PLAN_KEYS, ...REQUIREMENTS_HEADINGS, ...PLAN_HEADINGS, ...REQUIREMENT_COLUMNS, ...VERIFICATION_COLUMNS, ...ARCHITECTURE_LABELS, ...TASK_LABELS, ...AGENT_LABELS, "必须", "应该", "可选", "通过", "未通过", "无法验证"])
   assert(contract.includes(term), `contract does not name ${term}`);
-for (const term of ["PI_SYNC_ROOT", "realpath", "requirements-confirmation.json", "verification.md", "execution-returned", "objective_verified", "awaiting-confirmation", "requirements-amendments.json", "无法取证", "declared", "required-passed-except-declared"])
+for (const term of ["PI_SYNC_ROOT", "realpath", "requirements-confirmation.json", "verification.md", "execution-returned", "objective_verified", "awaiting-confirmation", "requirements-amendments.json", "handoff.py amend", "无法取证", "declared", "required-passed-except-declared"])
   assert(contract.includes(term), `contract does not mention ${term}`);
 // Planner/executor prompts carry the same fixed vocabulary and never configure Agents.
 for (const term of [...REQUIREMENTS_KEYS, ...PLAN_KEYS, ...REQUIREMENTS_HEADINGS, ...PLAN_HEADINGS, ...REQUIREMENT_COLUMNS, ...ARCHITECTURE_LABELS, ...TASK_LABELS, ...AGENT_LABELS, ...VERIFICATION_COLUMNS, "PLAN-CONTRACT.md", "不可逆", "supervisor"])

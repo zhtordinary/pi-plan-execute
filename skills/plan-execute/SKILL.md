@@ -56,7 +56,7 @@ node <skill-dir>/check-plan.mjs amend <task-dir> <R-id> unverifiable "<原因>"
 node <skill-dir>/check-plan.mjs amend <task-dir> <R-id> acceptance "<新的验收标准>"
 ```
 
-修订写入 `requirements-amendments.json`，绑定需求哈希；同一需求再次修订覆盖前一条。`launch.mjs` 把它内嵌进之后生成的 runner，规划、执行和验收按修订口径工作：`acceptance` 以新验收标准为准；`unverifiable` 的需求在验收表写「无法验证」，不计入阻断，`verification-check.json` 的 `declared` 列出这些需求，`status` 为 `required-passed-except-declared`。最终报告单列这些需求，并写明它们没有被验证。已启动的 runner 不读取新修订，修订后重新运行 `launch.mjs`。
+修订写入 `requirements-amendments.json`，绑定需求哈希；同一需求再次修订覆盖前一条。`launch.mjs` 把它内嵌进之后生成的 runner，规划、执行和验收按修订口径工作：`acceptance` 以新验收标准为准；`unverifiable` 的需求在验收表写「无法验证」，不计入阻断，`verification-check.json` 的 `declared` 列出这些需求，`status` 为 `required-passed-except-declared`。最终报告单列这些需求，并写明它们没有被验证。已启动的 runner 不读取新修订，修订后重新运行 `launch.mjs`。ChatGPT 入口的包用 `handoff.py amend` 写同一格式的文件。
 
 ## 工具与目标
 
