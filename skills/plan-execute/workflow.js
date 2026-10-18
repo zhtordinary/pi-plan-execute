@@ -155,41 +155,45 @@ const requirementsGate = gateCommand("requirements", dir + "/requirements-check.
 const planGate = gateCommand("plan", dir + "/plan-check.json", planPath, "planPath", "e.ready===true&&e.status==='ready'");
 const verificationGate = gateCommand("verify", dir + "/verification-check.json", verificationPath, "verificationPath", "e.complete===true");
 
-const CONTRACT_READING = "先读取共享语义真源 `PLAN-CONTRACT.md`：设置 `PI_SYNC_ROOT` 时位于 `$PI_SYNC_ROOT/agent/`，否则位于 `~/Sync/pi-state/agent/`；读取前对选定的共享根目录执行 `realpath`，从 canonical source tree 解析相对链接，`~/.pi/agent` 只是 runtime alias。source/runtime 两个视图都存在时，核对 `samefile`/inode 和所读文件的 SHA-256，不一致就停止。";
-const BINDING = "project_root 必须为当前 cwd 的 realpath；两个 host 均使用本机 Node os.hostname()，只表示 planner/executor runtime，不限制任务目标位置。远程目标、transport、项目写入边界和停止条件必须按任务输入写入正文；Executor 可使用任务已授权且符合项目规则的本地工具、SSH、MCP、浏览器或项目 adapter。";
-const ROLE = "# 你的角色\n你是方案设计者，不负责执行。你的产出会交给另一个 AI 作为执行手册。执行者看不到本次对话，手册必须自包含。\n";
-const STANDARD = "# 标准\n执行者无需规划对话即可开工；用能执行的最短计划，范围与安全条件只在所属位置写一次，规则和历史用精确路径引用。计划不写 model/provider/thinking/fallback/runtime evidence；这些属于 adapter。\n";
-const EVIDENCE_RULE = "验收可取证：每条验收标准必须能用任务输入中的授权和环境取得证据（离线测试、静态检查、fixture、已授权的命令）。只有授权外的操作（真实模型请求、重启、发布、远程写入等）才能取证的行为，把验收写成授权内的替代证据，并在「假设」写明替代原因；确无替代证据的需求，在「假设」以「无法取证：R#」开头逐条列出缺少的授权或环境，由父会话在确认时请用户决定。\n";
+const CONTRACT_READING = "文档规范遵循共享契约 `PLAN-CONTRACT.md`（位于 `~/Sync/pi-state/agent/PLAN-CONTRACT.md` 或 `$PI_SYNC_ROOT/agent/PLAN-CONTRACT.md`）。";
+const BINDING = "project_root 为当前项目根目录绝对路径（cwd realpath）；host 为当前主机名，执行环境不限制任务目标位置（不限制 PLAN.md 中声明的远程目标，Executor 可按授权使用本地工具、SSH、MCP、浏览器等）。";
+const ROLE = "# 你的角色\n你是方案设计者，不负责写代码执行。你的产出会交给执行 Agent 作为操作手册。执行者看不到本次对话，因此内容必须自包含、清晰明确。\n";
+const STANDARD = "# 编写标准\n让执行者无需二次确认即可直接开工；使用能清晰执行的最简计划，共同约束与安全规则集中写一次，避免冗余废话。计划正文不写 model、provider、thinking、fallback 等底层运行字段。\n";
+const EVIDENCE_RULE = "验收标准必须客观可验证（如测试命令、静态检查、构建结果等）。若某项需求因依赖未获授权的外部操作（如真实扣费、生产发布、重启服务等）在当前环境无法取证，应在「假设」中以「无法取证：R#」明确指出，供用户在确认时决定授权、修改验收或免验。\n";
 const AMENDMENT_NOTE = amendments.length
   ? "任务输入的 amendments 是用户已确认的需求修订，优先于需求清单原文：kind=acceptance 时以 text 作为该需求的验收标准；kind=unverifiable 时该需求按「无法验证」处理——不尝试取证、不声称通过，验收表如实写「无法验证」并给出 text 中的原因。\n"
   : "";
-const REPORT_CONTRACT = "最终回复以单个 fenced JSON block `acceptance-report` 收尾，按下面骨架直接填写（原生评估器在你结束后自动校验，命令与退出码写在 result 检查表里）：\n```acceptance-report\n{\"criteriaSatisfied\":[],\"manualNotes\":\"人工核查的对象与依据\",\"validationOutput\":[\"关键检查及其结果\"],\"residualRisks\":[\"残余风险；没有则写 无\"]}\n```\n`criteriaSatisfied` 无父 criteria 时为 `[]`；有条目时每项只含 `id`、`status`、`evidence`，status 取 satisfied、not-satisfied、not-applicable，不使用 `criterion` 字段。`manualNotes` 为非空字符串，`validationOutput` 与 `residualRisks` 为非空字符串数组。`commandsRun` 可省略；写入时每项只含 `command`、`result`、`summary`，result 取 passed、failed、not-run。native checked 不等于 parent acceptance 或 objective verification。";
+const REPORT_CONTRACT = "执行完成后，在最终回复末尾附带单个 fenced JSON block `acceptance-report` 提交检查报告：\n```acceptance-report\n{\"criteriaSatisfied\":[],\"manualNotes\":\"人工核查的对象与依据\",\"validationOutput\":[\"关键检查及其结果\"],\"residualRisks\":[\"残余风险；没有则写 无\"]}\n```\n说明：`criteriaSatisfied` 无父 criteria 时填 `[]`；有条目时每项只含 `id`、`status`、`evidence`，status 取 satisfied、not-satisfied、not-applicable，不使用 `criterion` 字段。`manualNotes` 为非空字符串，`validationOutput` 与 `residualRisks` 为非空字符串数组。`commandsRun` 可省略；若写入每项只含 `command`、`result`、`summary`，result 取 passed、failed、not-run。native checked 不等于 parent acceptance 或 objective verification。";
 const CHECKED = { level: "checked", evidence: ["manual-notes", "validation-output", "residual-risks"], review: { required: false } };
 
 function requirementsTask() {
   return ROLE
-    + "本次只做第一步：需求清单。写完即停，等待用户确认；不得撰写执行手册，不得修改业务文件。\n"
-    + "为本次任务交付唯一 REQUIREMENTS.md（不是执行手册、receipt 或 runtime 状态），并通过原生 output 保存到指定路径。" + CONTRACT_READING + BINDING + "\n"
-    + "frontmatter 为固定 JSON-literal 键序：type、schema、id、revision、status、project_root（type=\"pi-requirements\"，schema=1）。正文固定四个二级标题，依次为：需求清单、范围外、假设、待确认问题。\n"
-    + "需求清单是一张表，列固定为：编号 | 需求描述 | 优先级 | 验收标准。编号 R1、R2…；优先级只能是 必须/应该/可选；验收标准必须可客观检验。单元格内不得出现竖线。\n"
+    + "【本次目标】：起草《需求清单》（REQUIREMENTS.md），写完即停下等待用户确认。不得编写执行手册，不得修改业务代码。\n"
+    + "交付物仅为 REQUIREMENTS.md，通过原生 output 保存到指定路径。" + CONTRACT_READING + BINDING + "\n"
+    + "1. frontmatter 为固定 JSON-literal 格式，键序固定：type、schema、id、revision、status、project_root（type=\"pi-requirements\"，schema=1）。\n"
+    + "2. 正文固定包含四个二级标题，顺序不得颠倒：需求清单、范围外、假设、待确认问题。\n"
+    + "3. 需求清单为表格，固定列名：编号 | 需求描述 | 优先级 | 验收标准。编号如 R1, R2...；优先级限定为 必须/应该/可选；验收标准必须客观、清晰。\n"
     + EVIDENCE_RULE
-    + "范围外：明确不做的事。假设：你做出的推断。待确认问题：信息不足、会影响方案的地方，不要自行猜测。待确认问题非空时 status 必须为 \"blocked\"，为空时写 无 且 status 为 \"ready\"。\n"
-    + "收到 revision 时先读取其中记录的上一份 REQUIREMENTS.md 与用户反馈，只修订受影响的条目，revision 加一。\n"
+    + "4. 范围外明确列出本次不做的边界；假设记录必要推断；待确认问题记录阻碍方案制定的疑问（有疑问时 status 为 \"blocked\"；无未决问题时写 无 且 status 为 \"ready\"）。\n"
+    + "若收到 revision，先阅读上一版 REQUIREMENTS.md 与用户反馈，只针对性修订受影响条目，并将 revision 加一。\n"
     + STANDARD + "任务输入：" + taskContext;
 }
 function planTask() {
   return ROLE
-    + "需求清单已由用户确认并冻结：" + requirementsPath + "。先完整读取它，不得改写其中任何需求；手册中的每个需求编号必须来自该清单。\n"
-    + "本次做第二步：交付唯一 PLAN.md（执行手册，不是 receipt、HANDOFF 或 runtime 状态），并通过原生 output 保存到指定路径。" + CONTRACT_READING + BINDING + "\n"
-    + "采用共享契约「轻量规划」：默认一个实现者，来源/接口核对、实现、测试与文档在同一作者任务内连续完成；额外作者必须有真实独立写入边界和并行收益或项目要求的所有权隔离。父会话负责准入与协调。独立验收由 workflow 自动启动一次，只在验证节写方法。\n"
-    + "frontmatter 为固定 JSON-literal 键序：type、schema、id、revision、status、requirements_hash、project_root、investigation_host、execution_host（type=\"pi-plan\"，schema=2，requirements_hash 为 REQUIREMENTS.md 的 SHA-256）。正文固定六个二级标题，依次为：总体架构与关键决策、任务分解、子 agent 编排、集成步骤、验证、风险与回退。\n"
-    + "1. 总体架构与关键决策：用列表行 - 架构:、- 决策:、- 理由:、- 放弃的方案: 书写，每个标签至少一条；放弃的方案仅写实际考虑的取舍，没有则写 无。\n"
-    + "2. 任务分解：每个任务写成 ### T1 — 标题，标签行为 需求、依赖、执行者、动作、完成条件、检查、不可逆。依赖写任务编号列表，无依赖写 无——依赖关系就是依赖图，决定哪些可并行、哪些必须串行。执行者写子 agent 编号（如 A1）。不可逆写 否，或 是：说明；不可逆操作必须标出。\n"
-    + "3. 子 agent 编排：每个实现者写成 ### A1 — 名称，标签行为 拆分理由、目标、输入、输出格式、输出位置、接口约定、验收标准、禁止事项、需求。目标/验收标准引用本人的任务编号，其他标签只补边界信息；无额外内容写 无。输出位置写路径列表（只读写 无）；同一并行波次内不得相互包含；需求必须等于其任务需求的并集。\n"
-    + "4. 集成步骤：只写需要额外集成者执行的合并/联合检查；已在作者任务完成或没有此类工作写 无。5. 验证：按需求集中列检查/预期结果、已有证据与受阻项；自动独立验收员核查每项，只针对缺证据、输入漂移或高风险项复跑。6. 风险与回退：失败处理；不可逆操作暂停等待人工确认。\n"
-    + "每个 必须/应该 需求必须被至少一个任务覆盖。若缺少关键事实、授权或存在核心选择，把 status 写为 \"blocked\" 并在手册中说明最小待决问题；不要自行猜测。\n"
+    + "用户已确认并冻结需求清单：" + requirementsPath + "。先仔细阅读它，不得改动任何需求；手册中的需求编号必须与清单严格对应。\n"
+    + "【本次目标】：交付执行手册 PLAN.md，通过原生 output 保存到指定路径。" + CONTRACT_READING + BINDING + "\n"
+    + "遵循「轻量规划」原则：默认一个实现者，修改、自测和文档由同一作者连续完成；仅在存在独立写入边界或并行收益时才拆分多作者。独立验收由 workflow 自动启动一次，手册只在「验证」节提供验收方法。\n"
+    + "1. frontmatter 为固定 JSON-literal 格式，键序固定：type、schema、id、revision、status、requirements_hash、project_root、investigation_host、execution_host（type=\"pi-plan\"，schema=2，requirements_hash 为 REQUIREMENTS.md 的 SHA-256）。\n"
+    + "2. 正文固定包含六个二级标题，顺序不得颠倒：总体架构与关键决策、任务分解、子 agent 编排、集成步骤、验证、风险与回退。\n"
+    + "   - 总体架构与关键决策：列表行书写，必须包含 - 架构:、- 决策:、- 理由:、- 放弃的方案: 各至少一项（放弃的方案无实际备选写 无）。\n"
+    + "   - 任务分解：以 ### T1 — 标题 形式组织，每个任务块必须包含：需求、依赖、执行者、动作、完成条件、检查、不可逆（依赖写前置任务编号如 T1，无则写 无；执行者写子 agent 编号如 A1；不可逆写 否 或 是：说明）。\n"
+    + "   - 子 agent 编排：以 ### A1 — 名称 形式组织，每个块必须包含：拆分理由、目标、输入、输出格式、输出位置、接口约定、验收标准、禁止事项、需求（输出位置写路径列表，只读写 无；同一波次写入路径不得冲突重叠；需求必须与名下任务需求一致）。\n"
+    + "   - 集成步骤：写合并与联合检查步骤；无额外工作写 无。\n"
+    + "   - 验证：按需求集中列出检查命令、预期结果与核查方法。\n"
+    + "   - 风险与回退：说明失败处理，标记不可逆操作需暂停人工确认。\n"
+    + "每个 必须/应该 需求必须被至少一个任务覆盖。若缺少关键事实导致无法制定方案，将 status 设为 \"blocked\" 并说明最小待决问题。\n"
     + AMENDMENT_NOTE
-    + "收到 revision 时读取上一份计划、执行结果和失败证据，保留已完成工作，只刷新漂移输入和受影响步骤/检查；已有证据用路径索引引用。\n"
+    + "若收到 revision，阅读上一版计划与执行结果，复用已通过的工作与证据，只刷新受影响的步骤。\n"
     + STANDARD + "任务输入：" + taskContext;
 }
 
@@ -256,9 +260,9 @@ function agentSpec(id) {
   const upstream = agent.upstream.map((from) => resultPath(from));
   const irreversible = agent.tasks.filter((task) => task.irreversible).map((task) => task.id);
   const opening = light
-    ? "你是实现者 " + id + "（" + agent.title + "）。需求清单 " + requirementsPath + " 已由用户确认并冻结：先读取其「范围外」「假设」，再实现并验证全部需求；没有执行手册，每条需求的验收标准就是完成条件。\n"
-    : "你是子 agent " + id + "（" + agent.title + "）。按下面的简报与任务执行；先从 " + planPath + " 读取共同「总体架构与关键决策」「风险与回退」，保持其他作者任务只读。\n";
-  const scope = light ? "只修改完成需求所必需的文件，不触碰「范围外」。" : "只写入简报「输出位置」之内的路径，不触碰「禁止事项」。";
+    ? "你是实现者 " + id + "（" + agent.title + "）。需求清单 " + requirementsPath + " 已由用户确认并冻结：请先仔细阅读其「范围外」与「假设」，然后完整实现并验证全部需求；没有执行手册，每条需求的验收标准就是完成条件。\n"
+    : "你是子 agent " + id + "（" + agent.title + "）。请按以下简报与任务清单执行；先从 " + planPath + " 读取共同的「总体架构与关键决策」及「风险与回退」，其他作者任务仅供参考、保持只读。\n";
+  const scope = light ? "严格只修改实现需求所必需的文件，切勿触碰「范围外」事项。" : "严格只写入简报「输出位置」范围内的路径，严禁触犯「禁止事项」。";
   return {
     key: id,
     label: "Execute " + id,
@@ -267,14 +271,14 @@ function agentSpec(id) {
     control: CONTROL,
     cwd: input.cwd,
     task: opening + preflight
-      + "## 简报\n" + agent.brief + "\n## 你负责的任务（按依赖顺序执行）\n" + agent.tasks.map((task) => task.block).join("\n\n")
+      + "## 任务简报\n" + agent.brief + "\n## 负责任务（按依赖顺序依次执行）\n" + agent.tasks.map((task) => task.block).join("\n\n")
       + "\n## 上游产出（只读输入）\n" + (upstream.length ? upstream.join("\n") : "无")
-      + "\n## 规则\n" + scope + "缺少关键事实、需要越界或遇到计划外的决定时，使用原生 supervisor 通道提问，不要猜测。"
+      + "\n## 执行守则\n" + scope + "若遇到关键事实缺失、需要越权操作或遇到计划外重大决策，请使用原生 supervisor 通道请示，切勿主观猜测。"
       + (irreversible.length
-        ? "任务 " + irreversible.join("、") + " 含不可逆操作，父会话已在启动前取得人工确认；只执行手册写明的那一步。"
-        : "没有已知的不可逆操作；遇到删除、覆盖不可恢复数据、发布、远程写入或服务变更，立即暂停并通过原生 supervisor 通道请求人工确认，等待答复后再继续。")
-      + "\n已有上游或保留结果的检查证据：先核对命令、输入身份与结果；输入未变时引用原始证据，只补缺失或因本次变更失效的检查。来源、owner、WIP和冻结哈希仍须在写入前核对。工作树中已有的改动和 " + resultPath(id) + " 可能来自被中断的前一次运行：先核对再继续，已完成的部分直接引用。\n"
-      + "交付：completed、partial 或 blocked、改动文件、每个任务「检查」的结果表（命令、退出码、一句话结论；失败、受阻、不可逆或高风险项附原始输出路径）、残余风险。结果文件 " + resultPath(id) + " 在全部检查结束后一次写成。"
+        ? "提示：任务 " + irreversible.join("、") + " 包含不可逆操作，启动前已获得用户确认；请严格执行手册中明确的操作步骤。"
+        : "注意：本任务没有已知的不可逆操作；若在执行中遇到删除文件、覆盖未备份数据、生产发布、远程危险写入等不可逆行为，必须立即暂停并通过原生 supervisor 通道请求人工确认。")
+      + "\n关于检查与证据：先核对已有上游或此前运行的检查命令与输出，输入未变时直接复用原始有效证据，仅补充缺失或因本次改动失效的检查。写入前仍须核对来源与分支状态。工作树中已有的改动和 " + resultPath(id) + " 可能来自被中断的前一次运行：先核实再继续，已完成的部分可直接引用。\n"
+      + "交付要求：在全部检查完成后，一次性将结果写入 " + resultPath(id) + "，包含执行状态（completed/partial/blocked）、变更文件清单、各任务检查结果表（命令、退出码、简要结论；高风险或异常附原始日志）及残余风险。"
       + REPORT_CONTRACT + AMENDMENT_NOTE + "\n任务输入：" + taskContext,
     output: resultPath(id),
     agentContract: { version: 1 },
@@ -305,11 +309,11 @@ function integrationSpec() {
     control: CONTROL,
     cwd: input.cwd,
     task: "你是集成者。" + preflight
-      + "各子 agent 已完成，报告路径：\n" + Object.keys(o.agents).map((id) => id + "（" + o.agents[id].title + "）：" + resultPath(id)).join("\n")
+      + "所有子 agent 执行已完成，报告路径如下：\n" + Object.keys(o.agents).map((id) => id + "（" + o.agents[id].title + "）：" + resultPath(id)).join("\n")
       + "\n## 集成步骤（来自执行手册，逐步执行）\n" + o.integration.text
       + "\n## 验证要求\n" + o.verification
-      + "\n先核对报告引用的原始检查、命令与输入身份；复用输入未变的有效结果，只补尚未完成的联合检查或因变更失效的检查。修复交回原作者，不能接管作者树。"
-      + "\n冲突按集成步骤的约定处理；无法按约定解决时使用原生 supervisor 通道交回，不要自行取舍。不可逆操作在未获人工确认前不得执行。\n交付：completed、partial 或 blocked、改动文件、各检查的结果表（命令、退出码、一句话结论；失败、受阻或高风险项附原始输出路径）、残余风险。结果文件 " + resultPath("integration") + " 在全部检查结束后一次写成。"
+      + "\n先核对各报告引用的原始检查、命令与输入；复用输入未变的有效结果，只补尚未完成的联合检查或因变更失效的检查。若发现代码缺陷应反馈回原模块，切勿越界接管其他作者的代码树。"
+      + "\n冲突按手册约定解决；遇未预料的冲突请通过原生 supervisor 通道上报。不可逆操作未经人工确认严禁执行。\n交付要求：完成联合验证后将结果一次性写入 " + resultPath("integration") + "，包含状态、修改文件、检查结果表与残余风险。"
       + REPORT_CONTRACT + AMENDMENT_NOTE + "\n任务输入：" + taskContext,
     output: resultPath("integration"),
     agentContract: { version: 1 },
@@ -324,10 +328,10 @@ function verificationSpec() {
     agentScope: "user",
     control: CONTROL,
     cwd: input.cwd,
-    task: "你是独立验收员，没有参与执行，只读：不得修改任何业务文件。" + preflight
-      + "读取需求清单 " + requirementsPath + "，对照它逐条验收每个需求。执行者的报告只是线索：核对其引用的真实文件、原始命令输出与输入身份；缺证据、输入漂移或高风险项针对性复跑，不机械重跑全套。\n## 已有结果索引\n" + Object.keys(o.agents).map((id) => resultPath(id)).concat(o.integration.required ? [resultPath("integration")] : []).join("\n")
+    task: "你是独立验收员，未参与任何代码编写，全程保持只读，严禁修改任何业务文件。" + preflight
+      + "请完整阅读需求清单 " + requirementsPath + "，严格对照清单逐条验收每一个需求。执行者的报告仅作为线索参考：必须核验其修改的真实文件、实际运行命令获取直接证据；缺证据、输入漂移或高风险项针对性复跑，不机械重跑全套。\n## 已有结果索引\n" + Object.keys(o.agents).map((id) => resultPath(id)).concat(o.integration.required ? [resultPath("integration")] : []).join("\n")
       + "\n## 验证方法（来自" + (light ? "需求清单的验收标准" : "执行手册") + "）\n" + o.verification
-      + "\n## 输出\n通过原生 output 交付 verification.md：一个二级标题「逐条验收」，其下仅一张表，列为 编号 | 结论 | 证据。每个需求恰好一行；结论只能是 通过、未通过、无法验证；证据写具体命令、路径和观察结果，不得为空。不要用整体结论代替逐条结论；其他说明放在另一个二级标题下。\n"
+      + "\n## 输出格式\n通过原生 output 交付 verification.md。必须包含二级标题「逐条验收」，其下仅一张表格，列为：编号 | 结论 | 证据。每个需求对应一行；结论必须且只能为：通过、未通过、无法验证；证据一栏如实填写实际命令、检查路径和客观结果，不得留空。切勿用笼统总结替代逐条结论；其他补充说明可写在后续的二级标题下。\n"
       + AMENDMENT_NOTE + "任务输入：" + taskContext,
     output: verificationPath,
     agentContract: { version: 1 },

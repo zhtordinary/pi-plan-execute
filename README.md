@@ -1,20 +1,26 @@
 # pi-plan-execute
 
-「需求清单 → 执行手册 → 编排执行 → 独立验收」工作流，入口 `/skill:plan-execute`。`custom-planner` 先交需求清单并停下等用户确认，再写自包含的执行手册；`custom-executor` 按依赖图分波次执行，未参与执行的 `custom-qa` 对照需求清单逐条验收。单一写入边界的任务可走轻量通道（`--light`），确认需求后直接由一个实现者执行。
+两阶段规划与编排执行工作流，触发入口为 `/skill:plan-execute`。面向复杂或多步骤任务，通过「需求清单 ➔ 用户确认 ➔ 执行方案 ➔ 分工执行 ➔ 独立验收」确保可控交付。
 
-| 文件 | 职责 |
+## 核心流程
+
+1. **需求梳理**：`custom-planner` 提炼需求清单并停下等用户确认，可走单一作者轻量通道（`--light`）。
+2. **冻结确认**：用户确认后写入哈希锁，防止执行中需求漂移。
+3. **编排执行**：`custom-executor` 按依赖图波次并行执行，遇不可逆操作主动暂停请示。
+4. **独立验收**：未参与编写的 `custom-qa` 对照需求逐项验证打勾。
+
+## 目录索引
+
+| 文件/文档 | 职责说明 |
 | --- | --- |
-| `skills/plan-execute/SKILL.md` | 操作流程：通道选择、预检、启动、需求修订、失败与恢复、验收 |
-| `skills/plan-execute/check-plan.mjs` | 校验器与派生：`requirements`、`confirm`、`amend`、`plan`、`light`、`orchestrate`、`verify` |
-| `skills/plan-execute/launch.mjs` | 读取任务目录的 `input.json`，写出自包含的 `runner.<phase>.js` |
-| `skills/plan-execute/workflow.js` | 三个阶段 `requirements`、`plan`、`execute` 的原生 workflow |
+| `skills/plan-execute/SKILL.md` | 操作指南：包含阶段命令、用户确认、断点续跑与异常恢复 |
+| `skills/plan-execute/launch.mjs` | 任务启动器：根据 `input.json` 生成自包含的 `runner.<phase>.js` |
+| `skills/plan-execute/check-plan.mjs` | 门禁校验器：验证需求完整性、哈希锁、依赖环与波次推导 |
+| `skills/plan-execute/workflow.js` | 阶段工作流：驱动子 Agent 执行、网络中断重试与验收门禁 |
+| `~/Sync/pi-state/agent/PLAN-CONTRACT.md` | 跨端契约：文档格式规范、准入规则与状态定义（版本记录见 `CHANGELOG.md`） |
 
-语义契约（文档格式、准入规则、编排派生、状态词汇）在共享的 `~/Sync/pi-state/agent/PLAN-CONTRACT.md`，Pi 与 ChatGPT 两个入口共用；版本变化见 `CHANGELOG.md`。全局 Agent `custom-planner` / `custom-executor` / `custom-qa` 管理模型、thinking、fallback、工具和角色方法，workflow 只传本次 request、cwd、规则/授权、output/gate 和原生 control。
-
-## 回归
+## 快速回归
 
 ```bash
 node ~/Sync/pi-state/agent/packages/pi-plan-execute/test.mjs
 ```
-
-测试使用已安装的 Pi Skill loader 与 `pi-subagents`，模拟 planner/executor/验收员文本，不调用模型、不启动 Agent、不改用户配置。

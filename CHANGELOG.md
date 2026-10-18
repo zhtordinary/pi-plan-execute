@@ -1,3 +1,9 @@
+## 0.4.1 (doc polish) — 2026-10-18 — 人话化重构与提示词降噪
+
+- **文档与指引人话化重构**：全面重构 `README.md` 与 `skills/plan-execute/SKILL.md`，消除冗余晦涩的底层机器黑话（inode、samefile、canonical tree、adapter envelope 等）；采用「标准四步执行卡片」结构（起草需求 ➔ 用户确认 ➔ 起草方案 ➔ 编排执行与验收），新增异常诊断决策表与产物生命周期全景图，大幅提升可读性与可操作性。
+- **Workflow 提示词降噪**：精简 `workflow.js` 内嵌 Prompt，移除让模型核验 inode/SHA 等底层机器指令，用自然且严密的工程语言清晰约束 Planner、Executor、Verifier 的目标、边界与报告格式。
+- **保持契约兼容**：底层校验与编排逻辑不变，全部 132 个离线回归测试完全通过。
+
 ## 0.4.1 — 2026-10-09 — requirement amendments for the ChatGPT entry
 
 - The ChatGPT entry's package inventory is closed: an unknown root entry fails every `handoff.py check`, so `check-plan.mjs amend` could not be used on a ChatGPT package, and a revision there costs two new Web conversations. `handoff.py` now registers `requirements-amendments.json` as parent-owned mutable evidence outside the frozen hashes, validates it with the shape and error texts of `check-plan.mjs`, embeds it in the workflow input at `prepare-launch`, and provides `handoff.py amend` as the writer. Both writers produce the same file and `verify` reads it for either entry.
