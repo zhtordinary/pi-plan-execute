@@ -21,7 +21,7 @@ const AMENDMENTS_FILE = "requirements-amendments.json";
 const AMENDMENT_ITEM_KEYS = ["id", "kind", "text", "confirmed_at"];
 const UNVERIFIABLE_LINE = /^\s*(?:[-*+]\s*)?无法取证[:：]\s*(R[1-9][0-9]*)\b/;
 const FORBIDDEN_FIELD = /^\s*(?:[-*+]\s*)?(?:model|provider|thinking|fallback(?:models?)?|runtime(?:\s+evidence)?|evidence)\s*[:：=]/i;
-const NONE = /^(?:none|empty|nil|n\/a|无|无未决问题)$/i;
+const NONE = /^(?:none|empty|nil|n\/a|na|null|无|无未决问题|暂无|无待确认问题|没有|无额外内容|无未决事项|待确认问题[：:]\s*无|无问题)$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
 
 function hasPath(path) {
@@ -76,7 +76,10 @@ function splitSections(body, headings, doc) {
   const found = [];
   for (const [index, line] of rows.entries()) {
     const match = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (match && match[1].length === 2) found.push({ index, name: match[2].trim() });
+    if (match && match[1].length === 2) {
+      const cleanName = match[2].trim().replace(/[*_\`]/g, "").replace(/[:：]$/, "").trim();
+      found.push({ index, name: cleanName });
+    }
   }
   assert.deepEqual(found.map(({ name }) => name), headings, `${doc} body headings/order are not canonical`);
   return new Map(found.map(({ index, name }, position) => [name, rows.slice(index + 1, found[position + 1]?.index ?? rows.length).join("\n")]));
@@ -124,7 +127,7 @@ export function unverifiableProposals(assumptions, requirements) {
 
 function labelled(text, labels) {
   const found = new Map();
-  const pattern = new RegExp(`^\\s*-\\s*(${labels.join("|")})\\s*[:：]\\s*(.*)$`);
+  const pattern = new RegExp(`^\\s*(?:[-*+]|\\d+\\.)?\\s*[*_\`]*(${labels.join("|")})[*_\`]*\\s*[:：]\\s*(.*)$`);
   let current;
   for (const line of lines(text)) {
     const match = line.match(pattern);
@@ -136,7 +139,7 @@ function labelled(text, labels) {
 
 function blocks(text, kind, labels, what) {
   const rows = lines(text);
-  const heading = new RegExp(`^\\s{0,3}###\\s+(${kind}[0-9]+)\\s*[—–-]\\s*(\\S.*?)\\s*$`);
+  const heading = new RegExp(`^\\s{0,3}#{2,4}\\s*[*_\`]*(${kind}[0-9]+)[*_\`]*\\s*(?:[—–\\-:\\. ]|\\s+)\\s*(\\S.*?)\\s*$`);
   const starts = rows.flatMap((row, index) => (heading.test(row) ? [index] : []));
   return starts.map((start, position) => {
     const end = starts[position + 1] ?? rows.length;

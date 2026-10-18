@@ -1,8 +1,10 @@
-## 0.4.1 (doc polish) — 2026-10-18 — 人话化重构与提示词降噪
+## 0.4.1 (codex-streamline) — 2026-10-18 — 对齐 Codex 极简计划执行与门禁去死锁
 
-- **文档与指引人话化重构**：全面重构 `README.md` 与 `skills/plan-execute/SKILL.md`，消除冗余晦涩的底层机器黑话（inode、samefile、canonical tree、adapter envelope 等）；采用「标准四步执行卡片」结构（起草需求 ➔ 用户确认 ➔ 起草方案 ➔ 编排执行与验收），新增异常诊断决策表与产物生命周期全景图，大幅提升可读性与可操作性。
-- **Workflow 提示词降噪**：精简 `workflow.js` 内嵌 Prompt，移除让模型核验 inode/SHA 等底层机器指令，用自然且严密的工程语言清晰约束 Planner、Executor、Verifier 的目标、边界与报告格式。
-- **保持契约兼容**：底层校验与编排逻辑不变，全部 132 个离线回归测试完全通过。
+- **Codex 式极简心智重塑**：重塑 `skills/plan-execute/SKILL.md`，彻底确立「轻量通道（`--light`）优先」原则。一次性出具决策就绪的清晰计划，用户确认后单人一气呵成落地自测，杜绝“先需求后手册”的二次刹车与过度工程化。
+- **校验门禁宽容降级（彻底去死锁）**：优化 `check-plan.mjs`，消除机械性字面量卡死；支持更丰富的人类自然表达（如 `NONE` 宽容匹配「暂无/无待确认问题/无问题」等），标签正则包容粗体/序号/冒号微调，标题清洗空格与标点，彻底终结模型在门禁中“来来回回出不去”的死锁问题。
+- **文档与指引人话化重构**：全面重构 `README.md` 与 `skills/plan-execute/SKILL.md`，消除冗余晦涩的底层机器黑话（inode、samefile、canonical tree、adapter envelope 等）；新增异常诊断决策表与产物全景速查。
+- **Workflow 提示词降噪**：精简 `workflow.js` 内嵌 Prompt，移除让模型核验 inode/SHA 等底层机器指令，用自然且严密的工程语言清晰约束各角色。
+- **保持契约兼容**：底层核心逻辑与契约完全兼容，全部 132 个离线回归测试 100% 通过。
 
 ## 0.4.1 — 2026-10-09 — requirement amendments for the ChatGPT entry
 
