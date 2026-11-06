@@ -1,3 +1,9 @@
+## Unreleased — structured project/worktree execution cwd
+
+- `input.json` now carries `projectRoot` and `worktreePath` separately.
+- Plan gates run from `projectRoot`; Planner, Executor, Integrator and QA child sessions run with `worktreePath` as their cwd.
+- Execute refuses to start without an existing `worktreePath`, preventing silent fallback to the main checkout.
+
 ## 0.4.1 (codex-streamline) — 2026-10-18 — 对齐 Codex 极简计划执行与门禁去死锁
 
 - **Codex 式极简心智重塑**：重塑 `skills/plan-execute/SKILL.md`，彻底确立「轻量通道（`--light`）优先」原则。一次性出具决策就绪的清晰计划，用户确认后单人一气呵成落地自测，杜绝“先需求后手册”的二次刹车与过度工程化。

@@ -97,7 +97,9 @@ const runtimePackageRoot = join(temp, "runtime/.pi/agent/packages/pi-plan-execut
 mkdirSync(dirname(runtimePackageRoot), { recursive: true });
 symlinkSync(sourcePackageRoot, runtimePackageRoot, "dir");
 const cwd = join(temp, "project 'quoted'");
+const worktreePath = join(temp, "worktree 'quoted'");
 mkdirSync(cwd);
+mkdirSync(worktreePath);
 const host = hostname();
 const previousCwd = process.cwd();
 process.chdir(cwd);
@@ -120,7 +122,7 @@ function cli(args, { expected = 0, checkerPath = checker, dir = cwd } = {}) {
 function makeTask(label, { confirm = true, plan = planText, requirements = requirementsText } = {}) {
   const taskDir = join(temp, `task-${label}-${counter++}`);
   mkdirSync(taskDir);
-  writeFileSync(join(taskDir, "input.json"), JSON.stringify({ request: "Implement the export feature", context: "No model/Web/native dispatch; approved scope only" }));
+  writeFileSync(join(taskDir, "input.json"), JSON.stringify({ projectRoot: cwd, worktreePath, request: "Implement the export feature", context: "No model/Web/native dispatch; approved scope only" }));
   if (requirements !== null) writeFileSync(join(taskDir, "REQUIREMENTS.md"), requirements);
   if (confirm) cli(["confirm", taskDir]);
   if (plan !== null) writeFileSync(join(taskDir, "PLAN.md"), plan);
@@ -355,13 +357,18 @@ try {
   }
 
   // launch.mjs builds one self-contained runner per phase and refuses unsafe states.
+  const missingWorktreeDir = join(temp, `task-missing-worktree-${counter++}`);
+  mkdirSync(missingWorktreeDir);
+  writeFileSync(join(missingWorktreeDir, "input.json"), JSON.stringify({ projectRoot: cwd, request: "Implement the export feature", context: "No model/Web/native dispatch" }));
+  assert.throws(() => buildRunner("execute", missingWorktreeDir), /worktreePath before execute/);
+
   const launchDir = makeTask("launch", { confirm: false, plan: null, requirements: null });
   const requirementsRunner = buildRunner("requirements", launchDir);
   assert.equal(requirementsRunner.workflowPath, join(launchDir, "runner.requirements.js"));
   const runnerSource = readFileSync(requirementsRunner.workflowPath, "utf8");
   assert.equal(sha(runnerSource), requirementsRunner.sha256);
   assert.equal(scripts.validateWorkflowScript(runnerSource).ok, true);
-  assert.match(runnerSource, new RegExp(`^const input = {"phase":"requirements","cwd":${JSON.stringify(cwd).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  assert.match(runnerSource, new RegExp(`^const input = {"phase":"requirements","projectRoot":${JSON.stringify(cwd).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")},"worktreePath":${JSON.stringify(worktreePath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   writeFileSync(join(launchDir, "REQUIREMENTS.md"), requirementsText);
   assert.throws(() => buildRunner("requirements", launchDir), /already exists/);
   assert.throws(() => buildRunner("plan", launchDir), /requirements-confirmation\.json is missing/);
@@ -413,7 +420,9 @@ try {
       assert.equal(field in args, false, `${field} must stay in Agent/router/global runtime config`);
     assert.equal(args.label, label);
     assert.deepEqual(args.control, { enabled: true, notifyOn: ["active_long_running", "needs_attention"], notifyChannels: ["event", "async"] });
-    assert.equal(args.cwd, cwd);
+    assert.equal(args.cwd, worktreePath);
+    assert.match(args.task, /projectRoot/);
+    assert.match(args.task, /worktreePath/);
     const prepared = workflowExecutor.prepareWorkflowLaunchParams({}, args, "fixture-workflow", key);
     assert.equal(prepared.label, args.label);
     assert.deepEqual(prepared.control, args.control);
@@ -450,7 +459,7 @@ try {
     for (const term of ["acceptance-report", "criteriaSatisfied", "`id`、`status`、`evidence`", "不使用 `criterion` 字段", "manualNotes", "validationOutput", "residualRisks", "passed、failed、not-run"]) assert(args.task.includes(term), `${key} task lacks ${term}`);
     const text = reportText(goodReport);
     const policy = acceptance.resolveEffectiveAcceptance({ explicit: args.acceptance, agentName: args.agent, acceptanceRole: "writer", task: args.task, async: true, agentContract: args.agentContract });
-    const ledger = await acceptance.evaluateAcceptance({ acceptance: policy, output: text, cwd, reportOptional: true, artifactsDir: taskDir, runId: `fixture-${key}` });
+    const ledger = await acceptance.evaluateAcceptance({ acceptance: policy, output: text, cwd: args.cwd ?? cwd, reportOptional: true, artifactsDir: taskDir, runId: `fixture-${key}` });
     const saved = outputs.resolveSingleOutput(output, text, outputs.captureSingleOutputSnapshot(output));
     const final = outputs.finalizeSingleOutput({ fullOutput: saved.fullOutput, outputPath: output, exitCode: 0, savedPath: saved.savedPath, saveError: saved.saveError });
     assert.equal(ledger.status, "checked");
@@ -461,7 +470,7 @@ try {
   // `script` maps a child key to a replacement result for fixtures that need failures or aborts.
   async function exercise(taskDir, inputExtra, behaviour = {}) {
     const calls = [];
-    const input = { cwd, taskDir, checkPlanPath: checker, request: "Implement the export feature", context: "No model/Web/native dispatch", ...inputExtra };
+    const input = { projectRoot: cwd, worktreePath, taskDir, checkPlanPath: checker, request: "Implement the export feature", context: "No model/Web/native dispatch", ...inputExtra };
     const verifierRows = behaviour.verifierRows ?? ((id) => `| ${id} | 通过 | 观察到预期结果 |`);
     const defaults = {
       content: (key, args) => {

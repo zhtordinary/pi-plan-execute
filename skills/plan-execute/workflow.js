@@ -4,7 +4,7 @@ const requirementsPath = dir + "/REQUIREMENTS.md";
 const planPath = dir + "/PLAN.md";
 const verificationPath = dir + "/verification.md";
 const amendments = input.amendments ?? [];
-const taskContext = JSON.stringify({ request: input.request, cwd: input.cwd, context: input.context, revision: input.revision, ...(amendments.length ? { amendments } : {}) });
+const taskContext = JSON.stringify({ request: input.request, projectRoot: input.projectRoot, worktreePath: input.worktreePath, context: input.context, revision: input.revision, ...(amendments.length ? { amendments } : {}) });
 const MAX_RECOVERIES = 3;
 const DRAFT_MIN_CHARS = 2000;
 const DRAFT_MAX_CHARS = 60000;
@@ -148,7 +148,7 @@ function settle(key, phase, first, postcondition, spec, attempt = 1, recovery = 
 }
 function gateCommand(mode, evidencePath, expectedPath, pathField, assertion) {
   const script = "const fs=require('node:fs');const e=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));if(!(" + assertion + ")||e." + pathField + "!==process.argv[2]||!/^[a-f0-9]{64}$/.test(e.hash||''))throw new Error('" + mode + " gate did not produce canonical evidence');";
-  return "cd " + quote(input.cwd) + " && node " + quote(input.checkPlanPath) + " " + mode + " " + quote(dir) + " > " + quote(evidencePath)
+  return "cd " + quote(input.projectRoot) + " && node " + quote(input.checkPlanPath) + " " + mode + " " + quote(dir) + " > " + quote(evidencePath)
     + " && node -e " + quote(script) + " " + quote(evidencePath) + " " + quote(expectedPath);
 }
 const requirementsGate = gateCommand("requirements", dir + "/requirements-check.json", requirementsPath, "requirementsPath", "['ready','blocked'].includes(e.status)");
@@ -156,7 +156,7 @@ const planGate = gateCommand("plan", dir + "/plan-check.json", planPath, "planPa
 const verificationGate = gateCommand("verify", dir + "/verification-check.json", verificationPath, "verificationPath", "e.complete===true");
 
 const CONTRACT_READING = "文档规范遵循共享契约 `PLAN-CONTRACT.md`（位于 `~/Sync/pi-state/agent/PLAN-CONTRACT.md` 或 `$PI_SYNC_ROOT/agent/PLAN-CONTRACT.md`）。";
-const BINDING = "project_root 为当前项目根目录绝对路径（cwd realpath）；host 为当前主机名，执行环境不限制任务目标位置（不限制 PLAN.md 中声明的远程目标，Executor 可按授权使用本地工具、SSH、MCP、浏览器等）。";
+const BINDING = "project_root 为固定的项目根目录绝对路径 " + input.projectRoot + "；worktree_path 为当前任务 worktree 绝对路径 " + input.worktreePath + "，所有子 Agent 的 cwd、文件修改和 Git 操作均使用 worktree_path；host 为当前主机名，执行环境不限制任务目标位置（不限制 PLAN.md 中声明的远程目标，Executor 可按授权使用本地工具、SSH、MCP、浏览器等）。";
 const ROLE = "# 你的角色\n你是方案设计者，不负责写代码执行。你的产出会交给执行 Agent 作为操作手册。执行者看不到本次对话，因此内容必须自包含、清晰明确。\n";
 const STANDARD = "# 编写标准\n让执行者无需二次确认即可直接开工；使用能清晰执行的最简计划，共同约束与安全规则集中写一次，避免冗余废话。计划正文不写 model、provider、thinking、fallback 等底层运行字段。\n";
 const EVIDENCE_RULE = "验收标准必须客观可验证（如测试命令、静态检查、构建结果等）。若某项需求因依赖未获授权的外部操作（如真实扣费、生产发布、重启服务等）在当前环境无法取证，应在「假设」中以「无法取证：R#」明确指出，供用户在确认时决定授权、修改验收或免验。\n";
@@ -202,7 +202,7 @@ function blockedInfo(result) {
   return { cause, retryable: cause === "transient" };
 }
 function planningPhase(phase, label, task, output, gate, evidenceName, readyStatus) {
-  const spec = { key: "planner", label, agent: "custom-planner", agentScope: "user", control: CONTROL, cwd: input.cwd, task, output, agentContract: { version: 1 }, acceptance: false, gate };
+  const spec = { key: "planner", label, agent: "custom-planner", agentScope: "user", control: CONTROL, cwd: input.worktreePath, task, output, agentContract: { version: 1 }, acceptance: false, gate };
   return runs.all([spec]).then((batch) => settle("planner", "planner", batch[0], gate, spec)).then(({ result, recovery }) => {
     const verified = result?.results?.[0]?.acceptance?.verifyRuns?.find((run) => run.id === "gate");
     const ready = result?.ok === true && result.outputReference === output
@@ -239,7 +239,7 @@ if (input.phase !== "execute")
 const o = input.orchestration;
 const light = o.lane === "light";
 const integrity = input.integrityCommand
-  ?? ("cd " + quote(input.cwd) + " && node " + quote(input.checkPlanPath) + (light ? " light " + quote(dir) + " " + quote(o.requirementsHash) : " plan " + quote(dir) + " " + quote(o.planHash)));
+  ?? ("cd " + quote(input.projectRoot) + " && node " + quote(input.checkPlanPath) + (light ? " light " + quote(dir) + " " + quote(o.requirementsHash) : " plan " + quote(dir) + " " + quote(o.planHash)));
 const done = new Set(input.completed ?? []);
 const confirmed = new Set(input.confirmed ?? []);
 const recovery = {};
@@ -269,7 +269,7 @@ function agentSpec(id) {
     agent: "custom-executor",
     agentScope: "user",
     control: CONTROL,
-    cwd: input.cwd,
+    cwd: input.worktreePath,
     task: opening + preflight
       + "## 任务简报\n" + agent.brief + "\n## 负责任务（按依赖顺序依次执行）\n" + agent.tasks.map((task) => task.block).join("\n\n")
       + "\n## 上游产出（只读输入）\n" + (upstream.length ? upstream.join("\n") : "无")
@@ -307,7 +307,7 @@ function integrationSpec() {
     agent: "custom-executor",
     agentScope: "user",
     control: CONTROL,
-    cwd: input.cwd,
+    cwd: input.worktreePath,
     task: "你是集成者。" + preflight
       + "所有子 agent 执行已完成，报告路径如下：\n" + Object.keys(o.agents).map((id) => id + "（" + o.agents[id].title + "）：" + resultPath(id)).join("\n")
       + "\n## 集成步骤（来自执行手册，逐步执行）\n" + o.integration.text
@@ -327,7 +327,7 @@ function verificationSpec() {
     agent: "custom-qa",
     agentScope: "user",
     control: CONTROL,
-    cwd: input.cwd,
+    cwd: input.worktreePath,
     task: "你是独立验收员，未参与任何代码编写，全程保持只读，严禁修改任何业务文件。" + preflight
       + "请完整阅读需求清单 " + requirementsPath + "，严格对照清单逐条验收每一个需求。执行者的报告仅作为线索参考：必须核验其修改的真实文件、实际运行命令获取直接证据；缺证据、输入漂移或高风险项针对性复跑，不机械重跑全套。\n## 已有结果索引\n" + Object.keys(o.agents).map((id) => resultPath(id)).concat(o.integration.required ? [resultPath("integration")] : []).join("\n")
       + "\n## 验证方法（来自" + (light ? "需求清单的验收标准" : "执行手册") + "）\n" + o.verification

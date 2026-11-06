@@ -20,16 +20,19 @@ description: "显式启用的「需求清单 → 执行手册 → 编排执行 �
 ## 二、运行前准备
 
 1. **环境核验**：确认用户级 Agent `custom-planner`、`custom-executor`、`custom-qa` 可用；模型、thinking、fallback 和上下文按原生 Agent 配置解析，不写入计划。
-2. **目标与工具**：不限制任务目标位置，不限制 PLAN.md 中声明的远程目标；Executor 可按任务授权使用本地工具、SSH、MCP、浏览器等。
-3. **初始化任务目录**：在项目根目录独占创建 `.pi/task-plans-by-plan-execute/<时间>-<任务名>-<唯一后缀>/`，并在其中写入 `input.json`：
+2. **目标与工具**：不限制任务目标位置，不限制 PLAN.md 中声明的远程目标；Executor 可按任务授权使用本地工具、SSH、MCP、浏览器等。子会话 cwd 由 `input.json.worktreePath` 结构化绑定，不依赖任务 prompt 中的 `cd` 命令。
+3. **初始化任务目录**：先创建或复用本任务的 Git worktree，再在项目根目录独占创建 `.pi/task-plans-by-plan-execute/<时间>-<任务名>-<唯一后缀>/`，并在其中写入 `input.json`：
    ```json
    {
+     "projectRoot": "/绝对路径/项目主 checkout",
+     "worktreePath": "/绝对路径/本任务 worktree",
      "request": "用户原始需求与核心交付目标",
      "context": "项目规则、WIP状态与授权说明",
      "revision": null
    }
    ```
-   > 注：以下命令均在项目根目录（cwd）执行，任务目录请传入绝对路径 `<task-dir>`。
+   `projectRoot` 用于计划门禁、项目身份和 gate；`worktreePath` 用于所有 Planner、Executor、Integrator、QA 子会话的 cwd。两者必须是现有目录；`worktreePath` 缺失时，`execute` 会拒绝启动，避免静默回退到主 checkout。
+   > 注：以下命令均可从项目主 checkout 启动，任务目录请传入绝对路径 `<task-dir>`。启动前必须完成 worktree 创建，并把真实路径写入 `input.json`。
 
 ## 三、Codex 式极简三步法（推荐）
 
