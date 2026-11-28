@@ -3,6 +3,9 @@
   "version": "0.4.1",
   "private": true,
   "description": "Two-stage plan-then-execute workflow for pi-subagents",
+  "scripts": {
+    "test": "node test.mjs"
+  },
   "keywords": [
     "pi-package",
     "pi-subagents",
