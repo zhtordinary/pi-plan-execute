@@ -1,3 +1,7 @@
+## 0.4.3 — 2026-12-12 — OIDC release
+
+- Publish the verified package through the configured GitHub Actions Trusted Publisher and npm provenance after the initial public package bootstrap.
+
 ## 0.4.2 — 2026-12-12 — first public npm release
 
 - Publish `pi-plan-execute` with a public-safe package allowlist, bundled contract reference, MIT license, repository metadata and GitHub Actions Trusted Publishing.

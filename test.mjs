@@ -45,7 +45,7 @@ const workflowSource = readFileSync(join(root, "skills/plan-execute/workflow.js"
 const skill = readFileSync(join(root, "skills/plan-execute/SKILL.md"), "utf8");
 const readme = readFileSync(join(root, "README.md"), "utf8");
 const packageManifest = JSON.parse(readFileSync(join(root, "package.json")));
-assert.equal(packageManifest.version, "0.4.2");
+assert.equal(packageManifest.version, "0.4.3");
 assert.equal(packageManifest.private, undefined);
 assert.deepEqual(packageManifest.pi, { skills: ["./skills"] });
 
