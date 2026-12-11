@@ -1,3 +1,8 @@
+## 0.4.2 — 2026-12-12 — first public npm release
+
+- Publish `pi-plan-execute` with a public-safe package allowlist, bundled contract reference, MIT license, repository metadata and GitHub Actions Trusted Publishing.
+- Keep the local shared-contract fallback for Pi installations while allowing the offline regression suite to run from the package's own dependencies.
+
 ## Unreleased — structured project/worktree execution cwd
 
 - `input.json` now carries `projectRoot` and `worktreePath` separately.

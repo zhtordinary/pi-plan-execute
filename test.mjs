@@ -28,17 +28,25 @@ import { buildRunner } from "./skills/plan-execute/launch.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const sourcePackageRoot = realpathSync(root);
-const syncRoot = realpathSync(process.env.PI_SYNC_ROOT || join(homedir(), "Sync/pi-state"));
-const canonicalAgentRoot = realpathSync(join(syncRoot, "agent"));
-assert.equal(realpathSync(join(sourcePackageRoot, "../..")), canonicalAgentRoot);
-const contract = readFileSync(realpathSync(join(canonicalAgentRoot, "PLAN-CONTRACT.md")), "utf8");
+const configuredSyncRoot = process.env.PI_SYNC_ROOT || join(homedir(), "Sync/pi-state");
+const sharedAgentRoot = join(configuredSyncRoot, "agent");
+const bundledContractRoot = join(root, "contract");
+const canonicalAgentRoot = existsSync(join(sharedAgentRoot, "PLAN-CONTRACT.md"))
+  ? realpathSync(sharedAgentRoot)
+  : bundledContractRoot;
+if (canonicalAgentRoot === bundledContractRoot)
+  assert(existsSync(join(bundledContractRoot, "PLAN-CONTRACT.fixture.json")), "bundled contract fixture is missing");
+else
+  assert.equal(realpathSync(join(sourcePackageRoot, "../..")), canonicalAgentRoot);
+const contract = readFileSync(join(canonicalAgentRoot, "PLAN-CONTRACT.md"), "utf8");
 const corpus = JSON.parse(readFileSync(join(canonicalAgentRoot, "PLAN-CONTRACT.fixture.json"), "utf8"));
 const checker = join(root, "skills/plan-execute/check-plan.mjs");
 const workflowSource = readFileSync(join(root, "skills/plan-execute/workflow.js"), "utf8");
 const skill = readFileSync(join(root, "skills/plan-execute/SKILL.md"), "utf8");
 const readme = readFileSync(join(root, "README.md"), "utf8");
 const packageManifest = JSON.parse(readFileSync(join(root, "package.json")));
-assert.equal(packageManifest.version, "0.4.1");
+assert.equal(packageManifest.version, "0.4.2");
+assert.equal(packageManifest.private, undefined);
 assert.deepEqual(packageManifest.pi, { skills: ["./skills"] });
 
 // The contract text names every fixed key, heading, column and label that the checker enforces.
@@ -74,12 +82,17 @@ for (const term of ["timeoutMs", "maxRuntimeMs", "active_long_running", "needs_a
 assert(readme.trim().split("\n").length <= 30, "README stays an entry document");
 for (const term of ["SKILL.md", "PLAN-CONTRACT.md", "CHANGELOG.md", "test.mjs", "--light"]) assert(readme.includes(term), `README does not name ${term}`);
 
-const sdkSkills = await import(pathToFileURL(realpathSync(join(homedir(), ".pi/agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/core/skills.js"))).href);
+const dependencyRoot = process.env.PI_AGENT_NPM_ROOT
+  ? realpathSync(process.env.PI_AGENT_NPM_ROOT)
+  : existsSync(join(root, "node_modules/@earendil-works/pi-coding-agent"))
+    ? join(root, "node_modules")
+    : realpathSync(join(homedir(), ".pi/agent/npm/node_modules"));
+const sdkSkills = await import(pathToFileURL(realpathSync(join(dependencyRoot, "@earendil-works/pi-coding-agent/dist/core/skills.js"))).href);
 const discovered = sdkSkills.loadSkillsFromDir({ dir: join(root, "skills"), source: "test" });
 assert.deepEqual(discovered.diagnostics, []);
 assert.deepEqual(discovered.skills.map((s) => s.name), ["plan-execute"]);
 
-const nativeRoot = realpathSync(join(homedir(), ".pi/agent/npm/node_modules/pi-subagents"));
+const nativeRoot = realpathSync(join(dependencyRoot, "pi-subagents"));
 const requireNative = createRequire(join(nativeRoot, "package.json"));
 const jiti = requireNative("jiti").createJiti(import.meta.url, { moduleCache: false });
 // pi-subagents >= 0.70.1 publishes compiled .js only, so resolve extensionless.
@@ -473,7 +486,7 @@ try {
     const input = { projectRoot: cwd, worktreePath, taskDir, checkPlanPath: checker, request: "Implement the export feature", context: "No model/Web/native dispatch", ...inputExtra };
     const verifierRows = behaviour.verifierRows ?? ((id) => `| ${id} | 通过 | 观察到预期结果 |`);
     const defaults = {
-      content: (key, args) => {
+      content: (key, _args) => {
         if (key === "planner") return input.phase === "requirements" ? (behaviour.requirementsText ?? requirementsText) : (behaviour.planText ?? planText);
         return `## 逐条验收\n| 编号 | 结论 | 证据 |\n|---|---|---|\n${parsedRequirements.map(({ id }) => verifierRows(id)).join("\n")}\n`;
       },
@@ -593,7 +606,7 @@ try {
     freeze(abortDir);
     let attempts = 0;
     const recovered = await exercise(abortDir, { phase: "execute", orchestration: cli(["orchestrate", abortDir]), completed: ["A1"], confirmed: ["A4"] }, {
-      script: { A2: async () => abortResult("run-A2"), "A2-retry-1": async (args) => { attempts++; return abortResult("run-A2-retry-1"); }, "A2-retry-2": async () => {
+      script: { A2: async () => abortResult("run-A2"), "A2-retry-1": async (_args) => { attempts++; return abortResult("run-A2-retry-1"); }, "A2-retry-2": async () => {
         const output = join(abortDir, "result.A2.md");
         writeFileSync(output, reportText(goodReport));
         return { ok: true, runId: "run-A2-retry-2", outputReference: output, results: [{ outputReference: { path: output }, acceptance: { status: "checked" } }] };

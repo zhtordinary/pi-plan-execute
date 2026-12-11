@@ -1,8 +1,26 @@
 {
   "name": "pi-plan-execute",
-  "version": "0.4.1",
-  "private": true,
+  "version": "0.4.2",
   "description": "Two-stage plan-then-execute workflow for pi-subagents",
+  "homepage": "https://github.com/zhtordinary/pi-plan-execute#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhtordinary/pi-plan-execute.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zhtordinary/pi-plan-execute/issues"
+  },
+  "license": "MIT",
+  "files": [
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "contract",
+    "skills"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node test.mjs"
   },

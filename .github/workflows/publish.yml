@@ -1,0 +1,42 @@
+name: Publish pi-plan-execute
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26.14.0
+          registry-url: https://registry.npmjs.org
+      - name: Install dependencies
+        run: npm install --no-save --no-package-lock --ignore-scripts --include=prod --include=peer --include=optional @earendil-works/pi-agent-core@1.9.0 @earendil-works/pi-coding-agent@1.9.0 @sinclair/typebox@0.34.52 pi-subagents@0.90.0
+      - name: Verify package tag
+        run: node -e 'const expected = "v" + require("./package.json").version; if (process.env.GITHUB_REF_NAME !== expected) { console.error(`expected ${expected}, got ${process.env.GITHUB_REF_NAME}`); process.exit(1); }'
+      - name: Test
+        run: npm test
+      - name: Verify package tree
+        run: |
+          node - <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const files = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" }))[0].files.map(({ path }) => path);
+          const forbidden = files.filter((path) => path.startsWith(".github/") || path === "test.mjs" || path === "pnpm-lock.yaml");
+          if (forbidden.length) throw new Error(`forbidden published files: ${forbidden.join(", ")}`);
+          for (const path of ["README.md", "CHANGELOG.md", "LICENSE", "contract/PLAN-CONTRACT.md", "skills/plan-execute/SKILL.md", "package.json"]) {
+            if (!files.includes(path)) throw new Error(`missing published file: ${path}`);
+          }
+          NODE
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
